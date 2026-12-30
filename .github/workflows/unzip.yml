@@ -1,0 +1,19 @@
+name: Unzip
+on: push
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ -f complete_app.zip ]; then
+            unzip -o complete_app.zip
+            rm complete_app.zip
+            git config user.name "unzip-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Unzip app"
+            git push
+          fi
