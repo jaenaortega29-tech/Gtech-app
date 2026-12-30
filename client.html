@@ -1,0 +1,70 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMIS - Weekly Report</title><link rel="stylesheet" href="css/style.css">
+<style>.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}.kpi div{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 4px #0001}.kpi b{display:block;font-size:20px}
+.ph{display:flex;gap:6px;flex-wrap:wrap}.ph img{height:100px;border-radius:8px}.fc{border-left:4px solid var(--acc,#d97706)}.scroll{overflow-x:auto}h3{margin:0 0 8px}
+@media print{nav,.noprint{display:none!important}body{background:#fff}.box{box-shadow:none;border:1px solid #ddd;page-break-inside:avoid}}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="js/theme.js"></script></head>
+<body><nav><b>Contractors CMIS · Client</b><span id="who"></span><button onclick="location.href='chat.html'">Messages</button> <button onclick="logout()">Logout</button></nav>
+<main>
+<div class="box noprint"><div class="row"><div><label>Site</label><select id="site"></select></div>
+<div><label>Week starting (Monday)</label><input id="wk" type="date"></div>
+<div><label>&nbsp;</label><button onclick="gen()">Show report</button></div>
+<div><label>&nbsp;</label><button class="mini" onclick="window.print()">Download PDF</button></div></div></div>
+<div id="rep">Loading...</div>
+</main>
+<script src="js/config.js"></script><script src="js/auth.js"></script>
+<script>
+let P;const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const KES=n=>'KES '+Math.round(Number(n||0)).toLocaleString(),nm=s=>(s||'other').replace(/_/g,' ');
+const ds=d=>d.toISOString().slice(0,10),add=(s,n)=>{const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return ds(d)};
+const mon=s=>{const d=new Date(s+'T00:00:00Z');return add(s,-((d.getUTCDay()+6)%7))};
+const url=p=>db.storage.from('site-photos').getPublicUrl(p).data.publicUrl;
+const NEXT={site_clearing:'earthworks',earthworks:'drainage_culverts',drainage_culverts:'subgrade_preparation',subgrade_preparation:'sub_base',sub_base:'base_course',base_course:'priming',priming:'asphalt_tarmac_laying',asphalt_tarmac_laying:'kerbing_shoulders',kerbing_shoulders:'road_marking_signs',road_marking_signs:'road_marking_signs',formwork:'steel_fixing',steel_fixing:'casting',casting:'curing',curing:'formwork',painting:'painting',material_hoisting:'material_hoisting',other:'other'};
+const ADV={site_clearing:'Budget for clearing equipment, fuel and labour.',earthworks:'Budget for excavator and grader hire, tippers, fuel and compaction plant.',drainage_culverts:'Budget for culvert pipes, cement, aggregates and labour.',subgrade_preparation:'Budget for grader and roller hire, water and fuel.',sub_base:'Budget for sub-base material, haulage, water and compaction plant.',base_course:'Budget for crushed stone, haulage and compaction. Heavy equipment and fuel costs rise.',priming:'Budget for bitumen prime and a distributor. Short but time-sensitive work.',asphalt_tarmac_laying:'This is usually the heaviest cost: asphalt or bitumen, paver and rollers, haulage and crew.',kerbing_shoulders:'Budget for kerbs, concrete and shoulder material.',road_marking_signs:'Budget for road paint, studs and signs. Light cost.',formwork:'Budget for timber, props, nails and binding wire, plus carpenter labour.',
+ steel_fixing:'Budget for steel bars (D8 to D25 as per the drawings) and binding wire, plus steel fixer labour.',
+ casting:'This is the heaviest spending week: cement, ballast, rock sand, water and extra casual labour, plus material hoisting.',
+ curing:'Low material cost. Mostly water and a few workers, but curing must not be skipped.',
+ painting:'Budget for paint, primer and painters. Finishing materials are not in the stock ledger yet, so confirm quotations separately.',
+ material_hoisting:'Budget for hoisting labour and any equipment hire as materials go up to the next floor.',other:'Confirm the next activity with the foreman.'};
+(async()=>{P=await requireRole(['client','contractor','site_manager','qs']);if(!P)return;
+ const {data}=await db.from('sites').select('id,name').order('name');$('site').innerHTML=(data||[]).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
+ if(P.site_id)$('site').value=P.site_id;{const q=new URLSearchParams(location.search).get('site');if(q)$('site').value=q}$('wk').value=mon(ds(new Date()));if(!data||!data.length)$('rep').textContent='No site is assigned to your account yet. Ask your contractor to link you to your site.';else gen()})();
+async function gen(){const s=$('site').value,w0=mon($('wk').value),w1=add(w0,6),h0=add(w0,-84);
+ const [rp,us,rc,lb,hr,hl,ha]=await Promise.all([
+  db.from('daily_reports').select('*,daily_report_photos(storage_path)').eq('site_id',s).gte('report_date',w0).lte('report_date',w1).order('report_date'),
+  db.from('daily_material_usage').select('qty_used,materials(name,unit,default_price)').eq('site_id',s).gte('used_on',w0).lte('used_on',w1),
+  db.from('v_receipt_costs').select('material_name,category,supplier_name,qty,total_cost').eq('site_id',s).gte('received_date',w0).lte('received_date',w1),
+  db.from('daily_labour').select('role,worker_name,amount_paid').eq('site_id',s).gte('worked_on',w0).lte('worked_on',w1),
+  db.from('daily_reports').select('report_date,stage').eq('site_id',s).gte('report_date',h0).lte('report_date',w1),
+  db.from('v_receipt_costs').select('material_name,qty,total_cost,received_date').eq('site_id',s).gte('received_date',h0).lte('received_date',w1),
+  db.from('daily_labour').select('amount_paid,worked_on').eq('site_id',s).gte('worked_on',h0).lte('worked_on',w1)]);
+ const R=rp.data||[],U=us.data||[],C=rc.data||[],L=lb.data||[],sum=(a,f)=>a.reduce((x,r)=>x+Number(f(r)||0),0);
+ const mat=sum(C,r=>r.total_cost),lab=sum(L,r=>r.amount_paid),prog=R.length?R[R.length-1].progress_pct:null;
+ // average purchase price per material for valuing usage
+ const pm={};(hl.data||[]).forEach(r=>{const o=pm[r.material_name]=pm[r.material_name]||{q:0,c:0};o.q+=Number(r.qty);o.c+=Number(r.total_cost)});
+ const um={};U.forEach(r=>{const m=r.materials,o=um[m.name]=um[m.name]||{u:m.unit,q:0,p:pm[m.name]?.q?pm[m.name].c/pm[m.name].q:Number(m.default_price)};o.q+=Number(r.qty_used)});
+ const cat={};C.forEach(r=>{cat[r.category]=(cat[r.category]||0)+Number(r.total_cost)});
+ const roles={};L.forEach(r=>{const o=roles[r.role]=roles[r.role]||{n:0,c:0};o.n++;o.c+=Number(r.amount_paid)});
+ // forecast from weekly history
+ const wkS={};const bk=k=>wkS[k]=wkS[k]||{sp:0,st:{}};
+ (hr.data||[]).forEach(r=>{const o=bk(mon(r.report_date));o.st[r.stage||'other']=(o.st[r.stage||'other']||0)+1});
+ (hl.data||[]).forEach(r=>bk(mon(r.received_date)).sp+=Number(r.total_cost));(ha.data||[]).forEach(r=>bk(mon(r.worked_on)).sp+=Number(r.amount_paid));
+ const prior=Object.keys(wkS).filter(k=>k<w0).sort().slice(-4).map(k=>wkS[k].sp).filter(x=>x>0);
+ const avg=prior.length?prior.reduce((a,b)=>a+b)/prior.length:mat+lab;
+ const stAvg={};Object.keys(wkS).filter(k=>k<w0).forEach(k=>{const e=Object.entries(wkS[k].st).sort((a,b)=>b[1]-a[1])[0];if(e&&wkS[k].sp>0){(stAvg[e[0]]=stAvg[e[0]]||[]).push(wkS[k].sp)}});
+ const last=R.length?R[R.length-1].stage||'other':null,nx=last?NEXT[last]:null;
+ const sa=nx&&stAvg[nx]?stAvg[nx].reduce((a,b)=>a+b)/stAvg[nx].length:null,nextWk=sa??avg,nextMo=nextWk+3*avg;
+ const photos=R.flatMap(r=>r.daily_report_photos.map(p=>p.storage_path));
+ $('rep').innerHTML=`<h2 style="margin-top:0">Weekly site report: ${w0} to ${w1}</h2>
+ <div class="kpi"><div>Overall progress<b>${prog!=null?prog+'%':'-'}</b></div><div>Spent on materials<b>${KES(mat)}</b></div><div>Spent on labour<b>${KES(lab)}</b></div><div>Total this week<b>${KES(mat+lab)}</b></div></div>
+ <div class="box"><h3>Work done</h3>${R.map(r=>`<p><b>${r.report_date}</b> (${nm(r.stage)}): ${esc(r.work_done)}</p>`).join('')||'No reports submitted this week.'}</div>
+ <div class="box scroll"><h3>Materials used on site</h3><table><tr><th>Material</th><th>Quantity</th><th>Value</th></tr>${Object.entries(um).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.q} ${esc(o.u)}</td><td>${KES(o.q*o.p)}</td></tr>`).join('')||'<tr><td colspan=3>No usage recorded</td></tr>'}</table><p class="sub">Valued at the average price paid for that material.</p></div>
+ <div class="box scroll"><h3>Money spent on materials (purchases)</h3><table><tr><th>Category</th><th>Amount</th></tr>${Object.entries(cat).map(([c,v])=>`<tr><td>${nm(c)}</td><td>${KES(v)}</td></tr>`).join('')||'<tr><td colspan=2>No purchases this week</td></tr>'}<tr><th>Total</th><th>${KES(mat)}</th></tr></table></div>
+ <div class="box scroll"><h3>Money spent on labour</h3><table><tr><th>Role</th><th>Worker-days</th><th>Paid</th></tr>${Object.entries(roles).map(([r,o])=>`<tr><td>${esc(r)}</td><td>${o.n}</td><td>${KES(o.c)}</td></tr>`).join('')||'<tr><td colspan=3>No labour recorded</td></tr>'}<tr><th>Total</th><th>${L.length}</th><th>${KES(lab)}</th></tr></table></div>
+ <div class="box fc"><h3>Advice: expected spending ahead</h3>
+ <p><b>Next week:</b> about ${KES(nextWk)}<br><b>Next month:</b> about ${KES(nextMo)}</p>
+ ${nx?`<p><b>Likely next activity: ${nm(nx)}.</b> ${ADV[nx]}</p>`:''}
+ <p class="sub">${sa!=null?`Based on what previous ${nm(nx)} weeks cost on this site.`:prior.length?'Based on the average of recent weeks. Estimates get better as more weeks are recorded.':'Based on this week only. More weeks of data will improve this estimate.'} These are estimates and will change with prices, weather and the work plan.</p></div>
+ ${photos.length?`<div class="box"><h3>Photos</h3><div class="ph">${photos.map(p=>`<img src="${url(p)}">`).join('')}</div></div>`:''}`}
+</script></body></html>

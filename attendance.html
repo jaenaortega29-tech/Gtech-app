@@ -1,0 +1,103 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMIS - Attendance</title><link rel="stylesheet" href="css/style.css">
+<style>#cards{display:none}@media print{.noprint{display:none!important}#cards{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.idc{border:1.5px solid #000;border-radius:8px;padding:8px;text-align:center;page-break-inside:avoid;font-size:12px}.idc img.ph{width:70px;height:84px;object-fit:cover;border-radius:4px}}
+video{width:100%;max-height:260px;background:#000;border-radius:8px}.who{display:flex;gap:12px;align-items:center}.who img{width:92px;height:110px;object-fit:cover;border-radius:8px;background:#e5e7eb}
+.fl{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--acc-l,#fef3c7);color:#92400e;margin:1px}.fl.bad{background:#fee2e2;color:#991b1b}td img.th{width:30px;height:36px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px}
+.big{font-size:18px;font-weight:600}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script><script src="js/theme.js"></script></head>
+<body><nav class="noprint"><b>Contractors CMIS · Attendance</b><span id="who"></span><span><button onclick="location.href='foreman.html'">Reports</button> <button onclick="location.href='chat.html'">Messages</button> <button onclick="logout()">Logout</button></span></nav>
+<main class="noprint">
+<div class="box"><label>Site</label><select id="site"></select><p class="sub" id="geo"></p>
+<button class="mini" id="setloc" onclick="setLoc()">Set site location to where I am now</button></div>
+
+<div class="box"><b>Scan worker badge</b>
+<p class="sub">Scan the badge, check the photo matches the person standing in front of you, then confirm.</p>
+<div class="row"><select id="mode"><option value="auto">Auto (in, then out)</option><option value="in">Sign in</option><option value="out">Sign out</option></select>
+<button class="mini" onclick="scan()">Start camera scan</button> <button class="mini" onclick="stopScan()">Stop</button></div>
+<video id="vid" class="hide" playsinline></video><canvas id="cv" class="hide"></canvas>
+<div class="row" style="margin-top:8px"><div><label>No camera? Type the code printed on the badge</label><input id="code" placeholder="e.g. 7F3A9C" autocapitalize="characters"></div><div><label>&nbsp;</label><button class="mini" onclick="byCode()">Find worker</button></div></div>
+<div id="scanmsg" class="err"></div>
+<div id="confirm"></div></div>
+
+<div class="box"><b>Today's roll call</b> <span id="count"></span><div id="alerts"></div><div id="roster"></div></div>
+<div class="box" id="closebox" style="display:none"><b>Close the day</b><p class="sub">Signs out everyone still signed in. Only the site manager or contractor can do this.</p>
+<div class="row"><div><label>Sign-out time</label><input type="time" id="cdt"></div><div><label>&nbsp;</label><button class="mini" onclick="closeDay()">Sign out everyone left</button></div></div></div>
+
+<div class="box"><b>Add worker</b><p class="sub" id="addnote"></p><div class="row"><input id="wn" placeholder="Full name"><input id="wi" placeholder="ID number"><input id="wp" placeholder="Phone (07...)"><input id="wr" placeholder="Role (mason...)"><input id="wd" type="number" placeholder="Daily rate"></div>
+<label>Photo (face, take it now)</label><input type="file" id="wph" accept="image/*" capture="user">
+<button class="mini" onclick="addW()">Add worker</button> <button class="mini" onclick="printCards()">Print badges</button></div>
+</main><div id="cards"></div>
+<script src="js/config.js"></script><script src="js/auth.js"></script>
+<script>
+let P,S={},W=[],A={},stream,timer,pending=null,IMG={};const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hm=t=>t?new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'-',MGR=()=>['contractor','site_manager'].includes(P.role);
+const todayEAT=()=>new Date(Date.now()+3*36e5).toISOString().slice(0,10);
+const FL={manual:['Signed by hand','bad'],short_shift:['Very short shift',''],site_not_located:['Site has no location',''],low_accuracy:['Weak GPS',''],failed_spotcheck:['Failed spot check','bad'],corrected:['Corrected',''],closed_by_manager:['Closed by manager','']};
+const flags=r=>(r.flags||[]).map(f=>`<span class="fl ${(FL[f]||[])[1]||''}">${FL[f]?FL[f][0]:esc(f)}</span>`).join('');
+const code6=w=>String(w.qr_code||'').slice(-6).toUpperCase();
+async function img(p){if(!p)return'';if(IMG[p])return IMG[p];const r=await db.storage.from('site-docs').createSignedUrl(p,3600);return IMG[p]=r.data?.signedUrl||''}
+(async()=>{P=await requireRole(['foreman','site_manager','contractor','qs']);if(!P)return;
+ const {data}=await db.from('sites').select('*').eq('status','active').order('name');
+ (data||[]).forEach(s=>S[s.id]=s);$('site').innerHTML=(data||[]).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
+ if(P.site_id)$('site').value=P.site_id;{const q=new URLSearchParams(location.search).get('site');if(q)$('site').value=q}
+ $('site').onchange=load;$('closebox').style.display=MGR()?'':'none';
+ $('addnote').textContent=MGR()?'Workers you add are approved straight away.':'New workers wait for the site manager to approve them before they can be signed in.';
+ $('cdt').value=new Date().toTimeString().slice(0,5);load()})();
+function pos(){return new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(p=>ok(p.coords),e=>no(e),{enableHighAccuracy:true,timeout:12000,maximumAge:0}))}
+async function setLoc(){if(!MGR())return alert('Only the site manager or contractor can set the site location.');try{const c=await pos();const id=$('site').value;await db.from('sites').update({lat:c.latitude,lng:c.longitude}).eq('id',id);S[id].lat=c.latitude;S[id].lng=c.longitude;load()}catch(e){alert('Turn on location: '+e.message)}}
+async function load(){const s=S[$('site').value];if(!s)return;
+ $('geo').textContent=s.lat?`Site location set. Signing in or out only works within ${s.radius_m||150} m of the site, using the server clock.`:'Site location NOT set. The site manager must stand on site and set it, otherwise location is not checked.';
+ $('setloc').style.display=MGR()?'':'none';
+ const w=await db.from('workers').select('*').eq('site_id',s.id).eq('active',true).order('full_name');W=w.data||[];
+ const a=await db.from('attendance').select('*').eq('site_id',s.id).eq('work_date',todayEAT());A={};(a.data||[]).forEach(r=>A[r.worker_id]=r);
+ await Promise.all(W.map(x=>img(x.photo_path)));render()}
+function render(){const ok=W.filter(w=>w.approved),n=Object.values(A).filter(r=>r.time_in&&!r.time_out).length,done=Object.values(A).filter(r=>r.time_out).length;
+ $('count').textContent=`· ${n} on site now, ${done} signed out, ${ok.length} registered`;
+ const wait=W.filter(w=>!w.approved),openOld=[];
+ $('alerts').innerHTML=(wait.length?`<p class="warn">${wait.length} worker${wait.length>1?'s':''} waiting for approval.</p>`:'')+(Object.values(A).some(r=>r.flags&&r.flags.includes('manual'))?'<p class="warn">Some people were signed by hand today. The site manager will see this.</p>':'');
+ $('roster').innerHTML=W.length?`<div class="scroll"><table><tr><th>Name</th><th>In</th><th>Out</th><th></th></tr>`+W.map(w=>{const r=A[w.id]||{},ph=IMG[w.photo_path];
+  const act=!w.approved?(MGR()?`<button class="mini" onclick="approve('${w.id}')">Approve</button>`:'<span class="sub">Waiting for approval</span>'):!r.time_in?`<button class="mini" onclick="manual('${w.id}','in')">In by hand</button>`:!r.time_out?`<button class="mini" onclick="manual('${w.id}','out')">Out by hand</button>`:'✔';
+  return `<tr><td>${ph?`<img class="th" src="${ph}">`:''}${esc(w.full_name)}<br><small class="sub">${esc(w.role)} · ${code6(w)}</small><br>${flags(r)}</td><td>${hm(r.time_in)}</td><td>${hm(r.time_out)}</td><td>${act}<br><label class="mini" style="cursor:pointer;display:inline-block;margin-top:4px">Photo<input type="file" accept="image/*" capture="user" style="display:none" onchange="setPhoto('${w.id}',this)"></label></td></tr>`}).join('')+'</table></div>':'No workers yet. Add them below.'}
+// ---- sign in / out ----
+async function submit(id,kind,method,reason){let c;try{c=await pos()}catch(e){return alert('Your location is needed to sign people in or out. Allow location access.')}
+ const {data,error}=await db.rpc('mark_attendance',{p_worker:id,p_kind:kind,p_lat:c.latitude,p_lng:c.longitude,p_acc:c.accuracy,p_method:method,p_reason:reason||null});
+ if(error){$('scanmsg').innerHTML='<span class="warn">'+esc(error.message)+'</span>';return false}
+ const w=W.find(x=>x.id===id),t=hm(data.at);navigator.vibrate&&navigator.vibrate(150);
+ const sms=w&&w.phone?`<a class="mini" style="text-decoration:none;display:inline-block;margin-left:6px" href="sms:${esc(String(w.phone).replace(/[^\d+]/g,''))}?body=${encodeURIComponent(`Hello ${w.full_name}, you were signed ${kind} at ${S[$('site').value].name} at ${t}. If this is not right, tell the site manager today.`)}">Send SMS</a>`:'';
+ $('scanmsg').innerHTML=`<span class="ok">${esc(data.worker)}: signed ${kind} at ${t}</span>${sms}`;$('confirm').innerHTML='';pending=null;await load();return true}
+async function manual(id,kind){const w=W.find(x=>x.id===id);
+ const why=prompt(`Why is ${w.full_name} being signed ${kind} without the badge?\n1 = Badge lost or forgotten\n2 = Camera not working\n3 = Other (type the reason)`);if(why===null)return;
+ const m={'1':'Badge lost or forgotten','2':'Camera not working'};const reason=m[why.trim()]||why.trim();if(!reason||reason==='3')return alert('Give a reason');
+ if(!confirm(`Confirm: ${w.full_name} is here in front of you? This will be marked "signed by hand" for the site manager to see.`))return;await submit(id,kind,'manual',reason)}
+function showConfirm(w){const r=A[w.id]||{},m=$('mode').value,kind=m=='auto'?(r.time_in?'out':'in'):m;pending={id:w.id,kind};
+ if(!w.approved){$('scanmsg').innerHTML='<span class="warn">This worker is not approved yet.</span>';return}
+ if(kind==='in'&&r.time_in){$('scanmsg').innerHTML=`<span class="warn">${esc(w.full_name)} already signed in at ${hm(r.time_in)}.</span>`;return}
+ if(kind==='out'&&(!r.time_in||r.time_out)){$('scanmsg').innerHTML=`<span class="warn">${esc(w.full_name)} ${r.time_out?'already signed out':'has not signed in today'}.</span>`;return}
+ const ph=IMG[w.photo_path];$('scanmsg').textContent='';
+ $('confirm').innerHTML=`<div class="box" style="background:var(--acc-xl,#fffbeb)"><div class="who">${ph?`<img src="${ph}">`:'<img alt="">'}<div><div class="big">${esc(w.full_name)}</div><div class="sub">${esc(w.role)}${w.id_number?' · ID ending '+esc(String(w.id_number).slice(-3)):''}</div>${ph?'':'<div class="warn">No photo on file. Take one below.</div>'}<div style="margin-top:6px">Sign <b>${kind}</b> now?</div></div></div>
+ <p class="sub">Look at the person in front of you. Only confirm if the photo is them.</p><button class="mini" onclick="submit('${w.id}','${kind}','qr')">Yes, this is ${esc(w.full_name.split(' ')[0])}. Sign ${kind}</button> <button class="mini" onclick="$('confirm').innerHTML='';pending=null">Not this person</button></div>`}
+function byCode(){const c=$('code').value.trim().toUpperCase();if(!c)return;const w=W.find(x=>code6(x)===c||String(x.qr_code).toUpperCase()===c);if(!w)return $('scanmsg').textContent='No worker on this site has that code';$('code').value='';showConfirm(w)}
+async function scan(){stopScan();const v=$('vid');v.classList.remove('hide');
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return $('scanmsg').textContent='Camera blocked. Allow camera access, or type the code below.'}
+ v.srcObject=stream;await v.play();const det='BarcodeDetector' in window?new BarcodeDetector({formats:['qr_code']}):null,cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true});let busy=false,last='';
+ timer=setInterval(async()=>{if(busy||!stream||!stream.active)return;busy=true;try{let val=null;
+  if(det){const [b]=await det.detect(v);val=b&&b.rawValue}else if(window.jsQR&&v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;cx.drawImage(v,0,0);const d=cx.getImageData(0,0,cv.width,cv.height),q=jsQR(d.data,d.width,d.height);val=q&&q.data}
+  if(val&&val!==last){last=val;const w=W.find(x=>x.qr_code===val);if(!w)$('scanmsg').textContent='Badge not recognised on this site';else{navigator.vibrate&&navigator.vibrate(80);showConfirm(w);stopScan()}setTimeout(()=>last='',4000)}}catch(e){}busy=false},400)}
+function stopScan(){clearInterval(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('vid').classList.add('hide')}
+// ---- workers ----
+async function up(file,site,wid){const f=await shrink(file),path=`${site}/workers/${wid}_${Date.now()}.jpg`;const r=await db.storage.from('site-docs').upload(path,f,{contentType:'image/jpeg',upsert:true});return r.error?{error:r.error}:{path}}
+async function addW(){if(!$('wn').value.trim())return alert('Enter the worker name');const site=$('site').value,id=crypto.randomUUID();let photo=null;const file=$('wph').files[0];
+ if(file){const u=await up(file,site,id);if(u.error)return alert(u.error.message);photo=u.path}
+ const {error}=await db.from('workers').insert({id,site_id:site,full_name:$('wn').value.trim(),id_number:$('wi').value||null,phone:$('wp').value||null,role:$('wr').value||'worker',daily_rate:+$('wd').value||0,photo_path:photo});
+ if(error)return alert(error.message);['wn','wi','wp','wr','wd'].forEach(i=>$(i).value='');$('wph').value='';load()}
+async function setPhoto(id,inp){const f=inp.files[0];if(!f)return;const u=await up(f,$('site').value,id);if(u.error)return alert(u.error.message);const {error}=await db.from('workers').update({photo_path:u.path}).eq('id',id);if(error)return alert(error.message);load()}
+async function approve(id){const {error}=await db.from('workers').update({approved:true}).eq('id',id);if(error)return alert(error.message);load()}
+async function closeDay(){const t=$('cdt').value;if(!t)return alert('Pick the sign-out time');const d=new Date(),[h,m]=t.split(':');d.setHours(+h,+m,0,0);
+ if(!confirm('Sign out everyone still signed in at '+t+'?'))return;const {data,error}=await db.rpc('close_day',{p_site:$('site').value,p_out:d.toISOString()});if(error)return alert(error.message);alert(data+' worker(s) signed out');load()}
+async function printCards(){const c=$('cards');c.innerHTML='';const ok=W.filter(w=>w.approved);if(!ok.length)return alert('No approved workers to print');
+ ok.forEach(w=>{const d=document.createElement('div');d.className='idc';const ph=IMG[w.photo_path];d.innerHTML=`${ph?`<img class="ph" src="${ph}"><br>`:''}<b>${esc(w.full_name)}</b><br>${esc(w.role)}<br>${esc(S[w.site_id]?.name)}<div class="q" style="display:flex;justify-content:center;margin-top:6px"></div><div style="letter-spacing:2px;font-weight:700">${code6(w)}</div><div style="font-size:10px">Lost? Tell the site manager. Do not lend this badge.</div>`;c.appendChild(d);new QRCode(d.querySelector('.q'),{text:w.qr_code,width:110,height:110})});
+ await Promise.all([...c.querySelectorAll('img')].map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r})));setTimeout(()=>window.print(),300)}
+</script></body></html>

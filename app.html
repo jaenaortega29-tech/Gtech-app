@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contractors CMIS</title><link rel="stylesheet" href="css/style.css">
+<style>
+body{--nav:52px}nav{position:sticky;top:0;z-index:60;height:var(--nav)}
+main{max-width:none!important;padding:0!important}
+.lay{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
+#mods{position:sticky;top:var(--nav);height:calc(100vh - var(--nav));overflow-y:auto;background:var(--sidebg,#111827);padding:12px 8px}
+#mods h6{margin:6px 10px 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#9ca3af;font-weight:600}
+#content{padding:16px;min-width:0}#mod{display:block}
+#menub{display:none;width:auto;padding:6px 10px;background:#374151;margin-right:8px}#scrim{display:none}
+@media(max-width:899px){.lay{display:block}#menub{display:inline-block}
+#mods{position:fixed;left:0;top:var(--nav);bottom:0;height:auto;width:270px;z-index:55;transform:translateX(-100%);transition:transform .2s}
+body.menu #mods{transform:none;box-shadow:4px 0 16px #0006}body.menu #scrim{display:block;position:fixed;inset:var(--nav) 0 0 0;background:#0005;z-index:50}}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px #0001;cursor:pointer;border-top:3px solid var(--acc,#d97706)}.tile:hover{outline:2px solid var(--acc,#d97706)}
+.tile .ic{font-size:24px}.tile b{display:block;margin-top:4px}.tile small{color:#666;font-size:12px}
+.pf{background:#f9fafb;border:1px dashed #d1d5db;border-radius:8px;padding:8px 10px;font-size:13px;white-space:pre-wrap;word-break:break-word}
+.r{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:8px;color:#d1d5db;cursor:pointer;margin-bottom:2px;font-size:15px;border-left:4px solid transparent}
+.r:hover{background:var(--navbg,#1f2937);color:#fff}.r.on{background:var(--navhi,#374151);color:#fff;border-left-color:var(--acc,#d97706)}
+.r .ic{font-size:18px;width:24px;text-align:center}.r b{font-weight:600}
+.tabs{flex-wrap:wrap}.tabs button{width:auto;padding:8px 14px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}.kpi div{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 4px #0001;font-size:13px;color:#555}.kpi b{display:block;font-size:19px;color:#111}
+.bar{background:#e5e7eb;border-radius:8px;height:10px;overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%;background:var(--acc,#d97706)}
+iframe{width:100%;height:calc(100vh - 200px);min-height:520px;border:0;background:transparent}
+.scroll{overflow-x:auto}.ph{display:flex;gap:6px;flex-wrap:wrap}.ph img{height:90px;border-radius:8px}.warn{color:#b45309}td input,td select{margin:0;padding:6px;font-size:14px;min-width:90px}
+#tab>.box h3{margin:0 0 8px}main{max-width:1200px}
+</style>
+<script src="js/theme.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script></head>
+<body><nav><span><button id="menub" onclick="document.body.classList.toggle('menu')">☰</button><b>Contractors CMIS</b></span><span id="who"></span><span><button id="swb" onclick="switchSite()">Switch site</button> <button id="accb" style="display:none" onclick="location.href='access.html'">Access</button> <button onclick="changePassword()">Password</button> <button onclick="logout()">Logout</button></span></nav>
+<main><div class="lay"><div id="mods"></div><div id="scrim" onclick="document.body.classList.remove('menu')"></div>
+<div id="content"><div class="box"><label>Project</label><select id="site"></select></div>
+<div id="mod"><div class="tabs" id="tabs"></div><div id="tab"></div></div></div></div></main>
+<script src="js/config.js"></script><script src="js/auth.js"></script><script src="js/features.js"></script><script src="js/ui.js"></script><script src="js/modules.js"></script><script src="js/boq.js"></script><script src="js/measure.js"></script><script src="js/accounts.js"></script><script src="js/reports.js"></script><script src="js/board.js"></script><script src="js/team.js"></script><script src="js/reports2.js"></script><script src="js/matclass.js"></script><script src="js/ledger.js"></script><script src="js/recon.js"></script><script src="js/approvals.js"></script><script src="js/formal.js"></script><script src="js/invoices.js"></script><script src="js/valuations.js"></script><script src="js/profit.js"></script><script src="js/siteflow.js"></script><script src="js/purchasing.js"></script><script src="js/attendance_review.js"></script><script src="js/schedule.js"></script><script src="js/eot.js"></script><script src="js/site_ledger.js"></script><script src="js/floors.js"></script><script src="js/assistant.js"></script><script src="js/simple.js"></script><script src="js/app.js"></script><script src="js/extras.js"></script><script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script src="js/gtech.js"></script><script src="js/portfolio_admin.js"></script>
+<script>getProfile().then(p=>{if(p&&p.role==='contractor')document.getElementById('accb').style.display=''})</script>
+</body></html>

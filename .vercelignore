@@ -1,0 +1,6 @@
+sql
+seed
+RUN_*.sql
+*.md
+*.zip
+.git

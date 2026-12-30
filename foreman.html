@@ -1,0 +1,128 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMIS - Foreman</title><link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="js/theme.js"></script></head>
+<body><nav><b>Contractors CMIS · Foreman</b><span id="who"></span><span><button onclick="location.href='attendance.html'">Attendance</button> <button onclick="location.href='chat.html'">Messages</button> <button onclick="logout()">Logout</button></span></nav>
+<main>
+<div class="box"><label>Site</label><select id="site"></select></div>
+<div class="tabs"><button id="t1" class="on" onclick="tab(1)">Daily report</button><button id="t2" onclick="tab(2)">Materials received</button><button id="t3" onclick="tab(3)">Planned activities</button></div>
+
+<section id="p1">
+<div class="box"><div class="row">
+<div><label>Date</label><input id="date" type="date"></div>
+<div><label>Stage</label><select id="stage"></select></div>
+<div><label>Progress % (overall)</label><input id="prog" type="number" min="0" max="100"></div></div>
+<label>Work done today</label><input id="work" placeholder="e.g. Fixed steel for 2nd floor slab">
+<label>Photos of today's work (optional)</label><input id="photos" type="file" accept="image/*" multiple></div>
+
+<div class="box"><b>Materials used today</b><div id="uses"></div><button class="mini" onclick="addUse()">+ Add material</button></div>
+<div class="box"><b>Workers on site</b><div id="workers"></div><button class="mini" onclick="addWorker()">+ Add worker</button> <button class="mini" onclick="fromAtt()">Load from attendance</button>
+<p>Workers: <b id="wc">0</b> · Paid today: <b id="wt">KES 0</b></p></div>
+<div class="box" id="tkbox" style="display:none"><b>Task progress today</b><p class="sub">Update how far each task is. It is saved when you submit the report.</p><div id="tkl"></div></div>
+<div class="box"><div class="row"><div><label>Cash needed tomorrow (KES)</label><input id="cash" type="number"></div>
+<div><label>Plan for tomorrow</label><input id="plan"></div></div></div>
+<div class="err" id="msg1"></div><button onclick="submitReport()">Submit daily report</button>
+</section>
+
+<section id="p2" class="hide">
+<div class="box"><b>Record materials received</b>
+<div class="row"><div><label>Material</label><select id="rmat"></select></div>
+<div><label>Supplier / hardware</label><select id="rsup"></select></div>
+<div><label>Qty (bags / trips / pieces)</label><input id="rqty" type="number" min="1"></div>
+<div><label>Delivery note no.</label><input id="rdn"></div></div>
+<button class="mini" onclick="addSupplier()">+ New supplier</button>
+<p class="sub">Prices are filled automatically. The QS adjusts them if a trip cost differently.</p>
+<div class="err" id="msg2"></div><button onclick="saveReceipt()">Save to ledger</button></div>
+<div class="box"><b>Received this week</b><div id="rlist"></div></div>
+</section>
+<section id="p3" class="hide">
+ <div class="box"><b>Schedule an upcoming site activity</b>
+ <label>Activity</label><input id="actTitle" placeholder="e.g. Second-floor slab casting">
+ <label>What needs to happen?</label><textarea id="actDesc" rows="3" placeholder="Work details, preparations or instructions"></textarea>
+ <div class="row"><div><label>Project date</label><input id="actDate" type="date"></div></div>
+ <div class="err" id="actMsg"></div><button onclick="saveActivity()">Send reminder to contractor</button>
+ <p class="sub">The contractor receives an in-app notification and sees this activity in Reminders & Activities.</p></div>
+ <div class="box"><b>Activities scheduled for this site</b><div id="foremanActivities">Loading...</div></div>
+</section>
+</main>
+<script src="js/config.js"></script><script src="js/auth.js"></script><script src="js/features.js"></script>
+<script>
+let P,MATS=[],SUPS=[],SITES=[];
+const STAGES={building:['formwork','steel_fixing','casting','curing','painting','material_hoisting','other'],
+ road_tarmac:['site_clearing','earthworks','drainage_culverts','subgrade_preparation','sub_base','base_course','priming','asphalt_tarmac_laying','kerbing_shoulders','road_marking_signs','other'],
+ civil_works:['setting_out','excavation','blinding','formwork','steel_fixing','casting','backfilling','finishing','other'],
+ drainage_water:['setting_out','excavation','pipe_laying','manholes_chambers','backfilling','testing','reinstatement','other'],
+ electrical:['conduiting','cable_pulling','fittings','distribution_boards','testing','other'],plumbing:['pipe_laying','fittings','pressure_testing','finishing','other'],
+ landscaping:['site_preparation','soil_works','planting','paving','irrigation','other']};
+function setStages(){const s=SITES.find(x=>x.id==$('site').value),a=STAGES[(s&&s.project_type)||'building']||['planning','mobilisation','execution','finishing','handover','other'],cur=$('stage').value;
+ $('stage').innerHTML=a.map(k=>`<option value="${k}">${k.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())}</option>`).join('');if(a.includes(cur))$('stage').value=cur}const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const KES=n=>'KES '+Number(n||0).toLocaleString();
+const opts=(a,l)=>a.map(x=>`<option value="${x.id}">${esc(l(x))}</option>`).join('');
+function tab(n){[1,2,3].forEach(i=>{$('p'+i).classList.toggle('hide',i!=n);$('t'+i).classList.toggle('on',i==n)});if(n==2)loadReceipts();if(n==3)loadForemanActivities()}
+
+(async()=>{
+ P=await requireRole(['foreman','site_manager','contractor']);if(!P)return;await loadFeatures();
+ $('date').value=new Date().toISOString().slice(0,10);$('actDate').value=new Date(Date.now()+86400000).toISOString().slice(0,10);
+ const {data:sites}=await cq('sites_active',()=>db.from('sites').select('id,name,project_type').eq('status','active').order('name'));SITES=sites||[];
+ $('site').innerHTML=opts(sites||[],s=>s.name);if(P.site_id)$('site').value=P.site_id;{const q=new URLSearchParams(location.search).get('site');if(q)$('site').value=q}
+ setStages();$('site').onchange=()=>{setStages();loadReceipts()};
+ const m=await cq('materials',()=>db.from('materials').select('*').order('category,name'));MATS=m.data||[];
+ $('rmat').innerHTML=opts(MATS,x=>`${x.name} (${x.unit})`);
+ await loadSuppliers();addUse();addWorker();if(new URLSearchParams(location.search).get('tab')=='received')tab(2);if(new URLSearchParams(location.search).get('tab')=='activities')tab(3);
+})();
+async function saveActivity(){
+ const title=$('actTitle').value.trim(),date=$('actDate').value,msg=$('actMsg');msg.textContent='';
+ if(!title||!date){msg.textContent='Enter an activity and planned date.';return}
+ const {error}=await db.from('site_activities').insert({site_id:$('site').value,title,description:$('actDesc').value.trim()||null,planned_date:date,created_by:P.id});
+ if(error){msg.textContent=error.message;return} $('actTitle').value='';$('actDesc').value='';msg.innerHTML='<span class="ok">Activity scheduled. The contractor has been notified.</span>';loadForemanActivities();
+}
+async function loadForemanActivities(){const {data,error}=await db.from('site_activities').select('*').eq('site_id',$('site').value).order('planned_date',{ascending:true});
+ $('foremanActivities').innerHTML=error?esc(error.message):(data||[]).map(a=>`<p><b>${esc(a.title)}</b> · ${a.planned_date} · ${esc(a.status)}<br><span class="sub">${esc(a.description||'')}</span></p>`).join('')||'No activities scheduled yet.'}
+async function loadSuppliers(){const s=await cq('suppliers',()=>db.from('suppliers').select('*').order('name'));SUPS=s.data||[];$('rsup').innerHTML=opts(SUPS,x=>x.name)}
+async function addSupplier(){const n=prompt('Supplier / hardware name');if(!n)return;
+ const {error}=await db.from('suppliers').insert({name:n.trim()});if(error)return alert(error.message);await loadSuppliers();$('rsup').selectedIndex=SUPS.findIndex(x=>x.name==n.trim())}
+
+function addUse(){const d=document.createElement('div');d.className='row use';
+ d.innerHTML=`<select>${opts(MATS,x=>`${x.name} (${x.unit})`)}</select><input type="number" min="0" placeholder="Qty used"><button class="mini" onclick="this.parentNode.remove()">x</button>`;$('uses').appendChild(d)}
+function addWorker(){const d=document.createElement('div');d.className='row wk';
+ d.innerHTML=`<input placeholder="Name"><input placeholder="Role (mason, fundi...)"><input type="number" placeholder="Daily rate"><input type="number" placeholder="Paid today"><button class="mini" onclick="this.parentNode.remove();sum()">x</button>`;
+ d.oninput=sum;$('workers').appendChild(d);sum()}
+async function fromAtt(){const {data}=await db.from('attendance').select('workers(full_name,role,daily_rate)').eq('site_id',$('site').value).eq('work_date',$('date').value).not('time_in','is',null);
+ if(!data||!data.length)return alert('No attendance recorded for this date yet');$('workers').innerHTML='';
+ data.forEach(a=>{addWorker();const r=document.querySelector('.wk:last-child').children,w=a.workers;r[0].value=w.full_name;r[1].value=w.role;r[2].value=w.daily_rate;r[3].value=w.daily_rate});sum()}
+function sum(){const w=[...document.querySelectorAll('.wk')];$('wc').textContent=w.length;
+ $('wt').textContent=KES(w.reduce((a,r)=>a+Number(r.children[3].value||0),0))}
+
+async function submitReport(){
+ const msg=t=>$('msg1').textContent=t,site=$('site').value,files=$('photos').files;msg('');
+ if(!$('work').value.trim())return msg('Describe the work done');
+ const pl={site,foreman:P.id,date:$('date').value,stage:$('stage').value,work:$('work').value.trim(),prog:$('prog').value,cash:$('cash').value,plan:$('plan').value,
+  uses:[...document.querySelectorAll('.use')].filter(r=>+r.children[1].value>0).map(r=>({material_id:r.children[0].value,qty_used:+r.children[1].value})),
+  wk:[...document.querySelectorAll('.wk')].filter(r=>r.children[0].value.trim()).map(r=>({worker_name:r.children[0].value.trim(),role:r.children[1].value.trim()||'worker',daily_rate:+r.children[2].value||0,amount_paid:+r.children[3].value||0})),
+  files:[...files]};
+ const reset=()=>{['work','prog','cash','plan','photos'].forEach(i=>$(i).value='');$('uses').innerHTML='';$('workers').innerHTML='';addUse();addWorker()};
+ const keep=async()=>{await OQ.add({kind:'report',pl});banner();reset();msg('Saved on this phone. It uploads by itself when you are back online.')};
+ if(feat('offline')&&!navigator.onLine)return keep();
+ msg('Saving...');const e=await sendReport(pl);
+ if(e){if(feat('offline')&&isNet(e))return keep();return msg(e.message)}
+ await saveTasks();reset();loadTasks();$('msg1').innerHTML='<span class="ok">Report submitted. Well done.</span>'}
+
+async function saveReceipt(){
+ const q=+$('rqty').value;if(!q)return $('msg2').textContent='Enter the quantity';
+ if(!$('rsup').value)return $('msg2').textContent='Pick or add the supplier';
+ const {error,queued}=await insertOrQueue('material_receipts',{site_id:$('site').value,material_id:$('rmat').value,
+  supplier_id:$('rsup').value,qty:q,delivery_note_no:$('rdn').value||null,received_by:P.id});
+ $('msg2').innerHTML=error?esc(error.message):queued?'<span class="ok">Saved on this phone. It uploads when you are online.</span>':'<span class="ok">Saved to ledger</span>';
+ if(!error){$('rqty').value='';$('rdn').value='';if(!queued)loadReceipts()}}
+
+async function loadReceipts(){
+ const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));const mon=d.toISOString().slice(0,10);
+ const {data}=await db.from('v_receipt_costs').select('*').eq('site_id',$('site').value).gte('received_date',mon).order('received_date',{ascending:false});
+ $('rlist').innerHTML=(data&&data.length)?`<table><tr><th>Date</th><th>Material</th><th>Supplier</th><th>Qty</th><th>Total</th></tr>`+
+  data.map(r=>`<tr><td>${r.received_date}</td><td>${esc(r.material_name)}</td><td>${esc(r.supplier_name)}</td><td>${r.qty}</td><td>${KES(r.total_cost)}${r.price_status=='adjusted'?' *':''}</td></tr>`).join('')+
+  `</table><p class="sub">* price adjusted by QS</p>`:'Nothing received this week yet.'}
+
+async function loadTasks(){try{const s=$('site').value;if(!s)return;const t=new Date().toISOString().slice(0,10);const {data,error}=await db.from('site_tasks').select('id,name,progress').eq('site_id',s).lte('start_date',t).lt('progress',100).order('start_date').limit(8);if(error||!data||!data.length){$('tkbox').style.display='none';return}$('tkbox').style.display='';$('tkl').innerHTML=data.map(x=>`<div class="row"><div>${esc(x.name)}</div><div><input class="tkp" type="number" min="0" max="100" data-id="${x.id}" data-v="${x.progress}" value="${x.progress}"></div></div>`).join('')}catch(e){}}
+async function saveTasks(){try{for(const i of document.querySelectorAll('.tkp')){const v=Math.max(0,Math.min(100,+i.value));if(v!==+i.dataset.v)await db.from('site_tasks').update({progress:v,updated_at:new Date().toISOString()}).eq('id',i.dataset.id)}}catch(e){}}
+$('site').addEventListener('change',loadTasks);setTimeout(loadTasks,1500);
+</script></body></html>

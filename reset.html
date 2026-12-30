@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contractors CMIS - New password</title><link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="js/theme.js"></script></head>
+<body><div class="card"><h1>Choose a new password</h1><p class="sub" id="sub">Open this page from the link in your reset email.</p>
+<input id="pw" type="password" placeholder="New password (min 8 characters)" style="display:none"><input id="pw2" type="password" placeholder="Repeat the password" style="display:none">
+<div class="err" id="err"></div><button id="go" style="display:none">Save password</button><button class="link" onclick="location.href='index.html'">Back to sign in</button></div>
+<script src="js/config.js"></script><script src="js/auth.js"></script>
+<script>
+const $=id=>document.getElementById(id);let ready=false;
+function show(){ready=true;$('sub').textContent='Type your new password twice.';['pw','pw2','go'].forEach(i=>$(i).style.display='block')}
+db.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY')show()});
+db.auth.getSession().then(r=>{if(r.data.session&&/type=recovery/.test(location.hash+location.search))show()});
+$('go').onclick=async()=>{$('err').textContent='';const a=$('pw').value;
+ if(a.length<8)return $('err').textContent='Use at least 8 characters';if(a!==$('pw2').value)return $('err').textContent='The two passwords are different';
+ const {error}=await db.auth.updateUser({password:a});if(error)return $('err').textContent=error.message;
+ await db.auth.signOut();$('sub').textContent='Password changed. Taking you to sign in...';setTimeout(()=>location.href='index.html',1500)};
+</script></body></html>
