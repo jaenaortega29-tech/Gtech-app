@@ -4,16 +4,33 @@ const FW_GROUND = [['Excavation',''],['Steel fixing of bases','Steel bars'],['Ca
 const FW_UPPER = [['Slab formwork',''],['Slab steel fixing','Steel bars'],['Electrical and plumbing pipes','Conduits, pipes'],['Slab casting','Cement, rock sand, ballast'],
   ['Column steel fixing','Steel bars'],['Column formwork',''],['Column casting','Cement, rock sand, ballast'],['Formwork removal (slab and columns)',''],['Walling and partitioning','Stones, cement, sand']];
 const fwName = n => n === 0 ? 'Ground floor' : 'Floor ' + n;
-let fwFloor = 0, fwOpen = '';
+let fwFloor = 0, fwOpen = '', fwView = 'all';
+
+// Labour = labour BOQ lines of the floor. Materials = the share of each delivery ticked into the floor.
+function floorSummary(B, R, U, costs, inv) {
+  const L = fwView !== 'material', M = fwView !== 'labour', add = (a, f) => a.reduce((t, x) => t + f(x), 0);
+  const where = s => String(s || '').split(' - ')[0];
+  const price = u => { const c = costs.find(x => x.id === u.receipt_id); return c && c.total_cost != null ? c.total_cost * u.qty_used / c.qty : 0; };
+  const rows = [...new Set([...B.filter(b => b.kind === 'labour').map(b => where(b.section)), ...U.map(u => where(u.floor_stage))])]
+    .filter(n => /^(Ground floor|Floor \d+)$/.test(n)).sort((a, b) => (+a.replace(/\D/g, '')) - (+b.replace(/\D/g, '')))
+    .map(n => [n, add(B.filter(b => b.kind === 'labour' && where(b.section) === n), b => b.qty * b.rate), add(U.filter(u => where(u.floor_stage) === n), price)]);
+  const cells = (n, l, m) => `<tr><td>${n}</td>${L ? `<td>${KES(l)}</td>` : ''}${M ? `<td>${KES(m)}</td>` : ''}</tr>`;
+  return `<div class="box scroll"><b>Totals per floor</b><select id="fwv">${[['all', 'Labour and materials'], ['labour', 'Labour'], ['material', 'Materials']].map(([v, t]) => `<option value="${v}" ${v === fwView ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <table><tr><th>Floor</th>${L ? '<th>Labour (BOQ)</th>' : ''}${M ? '<th>Materials used</th>' : ''}</tr>${rows.map(r => cells(...r)).join('')}${cells('<b>Total</b>', add(rows, r => r[1]), add(rows, r => r[2]))}</table></div>
+    <details class="box"><summary><b>Usual quantities (estimates)</b></summary><p>Slab steel: D20 100, D16 135, D12 80, D10 565, D8 220 (bars ±20), binding wire 10 rolls, cutting discs 15.</p><p>Columns (2nd floor): D20 120, D8 110, binding wire 2 rolls, cutting discs 5.</p><p>Slab casting: cement 590–630 bags, rock sand 5 trips, ballast 6 trips.</p></details>
+    <details class="box scroll"><summary><b>Contractor invoices</b></summary><p class="sub">A record only, not the final tally of money paid. Brought-forward balances are separate.</p><table><tr><th>Date</th><th>Work</th><th>Labour</th><th>Materials</th><th>Brought fwd</th></tr>${inv.map(i => `<tr><td>${esc(i.inv_date)}</td><td>${esc(i.description)}${i.note ? `<br><small>${esc(i.note)}</small>` : ''}</td><td>${KES(i.labour)}</td><td>${KES(i.material)}</td><td>${KES(i.brought_forward)}</td></tr>`).join('')}</table><p><b>New work invoiced: ${KES(add(inv, i => (L ? +i.labour : 0) + (M ? +i.material : 0)))}</b></p></details>`;
+}
 
 async function floorTab(el) {
   const tag = fwName(fwFloor) + ' - ';
-  const [rc, us, bq] = await Promise.all([
+  const [rc, us, bq, co, ci] = await Promise.all([
     db.from('v_receipts_full').select('id,material_id,material_name,unit,qty,received_date,supplier_name').eq('site_id', SITE).order('received_date', { ascending: false }),
     db.from('daily_material_usage').select('id,receipt_id,floor_stage,qty_used,used_on').eq('site_id', SITE).not('receipt_id', 'is', null),
-    db.from('boq_items').select('id,section,description,unit,qty,rate').eq('site_id', SITE).eq('kind', 'main').order('created_at')]);
+    db.from('boq_items').select('id,kind,section,description,unit,qty,rate').eq('site_id', SITE).order('created_at'),
+    db.from('v_receipt_costs').select('id,qty,total_cost').eq('site_id', SITE),
+    db.from('contractor_invoices').select('*').eq('site_id', SITE).order('inv_date')]);
   if (us.error) { el.innerHTML = `<div class="box err">Run sql/30_floor_works.sql in Supabase first. (${esc(us.error.message)})</div>`; return; }
-  const R = rc.data || [], U = us.data || [], B = bq.data || [], edit = FIN.includes(P.role), use = OPS(P.role);
+  const R = rc.data || [], U = us.data || [], edit = FIN.includes(P.role), use = OPS(P.role), B = (bq.data || []).filter(b => edit || b.kind === 'main');
   const left = r => +r.qty - U.filter(u => u.receipt_id === r.id).reduce((a, u) => a + +u.qty_used, 0);
   const stages = fwFloor === 0 ? FW_GROUND : FW_UPPER;
 
@@ -29,11 +46,13 @@ async function floorTab(el) {
       <label>Date used</label><input type="date" class="ud" value="${today()}"><button data-save="${esc(key)}">Save ticked materials</button>` : ''}<div class="err fe"></div>`;
   };
 
-  el.innerHTML = `<div class="box"><label>Floor</label><select id="fwf">${Array.from({ length: 21 }, (_, i) => `<option value="${i}" ${i === fwFloor ? 'selected' : ''}>${fwName(i)}</option>`).join('')}</select></div>` +
+  const summary = edit ? floorSummary(B, R, U, co.data || [], ci.data || []) : '';
+  el.innerHTML = summary + `<div class="box"><label>Floor</label><select id="fwf">${Array.from({ length: 21 }, (_, i) => `<option value="${i}" ${i === fwFloor ? 'selected' : ''}>${fwName(i)}</option>`).join('')}</select></div>` +
     stages.map(([n, needs], i) => `<details class="box" data-s="${esc(n)}" ${fwOpen === n ? 'open' : ''}><summary><b>${i + 1}. ${esc(n)}</b>${needs ? `<br><small class="sub">Order: ${esc(needs)}</small>` : ''}</summary>${body(n)}</details>`).join('');
 
   $('fwf').onchange = e => { fwFloor = +e.target.value; fwOpen = ''; floorTab(el); };
   el.onchange = async e => {
+    if (e.target.id === 'fwv') { fwView = e.target.value; return floorTab(el); }
     const row = e.target.closest('[data-b]'); if (!row) return;
     fwOpen = e.target.closest('[data-s]').dataset.s;
     const { error } = await db.from('boq_items').update({ [e.target.dataset.f]: +e.target.value || 0 }).eq('id', row.dataset.b);

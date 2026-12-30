@@ -1,6 +1,6 @@
 # Put Contractors CMIS online (Vercel)
 
-1. Supabase: run RUN_1 (or your existing setup), then RUN_3, RUN_4, RUN_5_SCHEDULE.sql and RUN_6_PORTFOLIO.sql once each.
+1. Supabase: run RUN_1 (or your existing setup), then RUN_3, RUN_4, RUN_5_SCHEDULE.sql, RUN_6_PORTFOLIO.sql and RUN_7_FLOORS_INVOICES.sql once each.
 2. js/config.js must hold your Supabase URL and the publishable key (sb_publishable_...). Never the secret key.
 3. Test locally: `npx http-server -p 8000 -c-1 -o` in this folder.
 4. Deploy: `npx vercel login`, then `npx vercel --prod` (framework Other, no build command, output `./`).

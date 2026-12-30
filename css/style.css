@@ -32,3 +32,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;borde
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.chips i{font-style:normal;font-size:11px;background:#e5e7eb;border-radius:20px;padding:2px 8px}.chips i.none{background:#fee2e2;color:#991b1b}
 textarea{padding:10px;border:1px solid #ccc;border-radius:8px;font-size:15px;font-family:inherit}
 @media print{.org li::before,.org li::after{border-color:#999}}
+
+/* phones: keep date fields inside their cards */
+.row>*{min-width:0}input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;background:#fff;color:#1c1c1e}
+html.embed .box:has(>#site:only-of-type):has(>label:first-child):not(:has(input)){display:none}

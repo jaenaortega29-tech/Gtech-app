@@ -32,7 +32,7 @@ const A='*',ACC={contractor:A,
  client:{purchasing:['rq'],progress:['ov','gantt','sched','eot','scurve'],money:['ov','co','cert','inv','cp','bills'],reports:['cwk','rect','req'],messages:A,more:['docs']}};
 Object.values(ACC).forEach(r=>{if(r!==A){r.notif=A;r.home=A}});
 const MGMT=['contractor','site_manager','qs'],FIN=['contractor','qs'],BILLM=['contractor','site_manager'],OPS=r=>r!=='client';
-function tabsFor(m){const a=ACC[P.role];let l;if(a===A)l=TABS[m]||[];else{const x=a&&a[m];if(!x)return[];l=x===A?TABS[m]:TABS[m].filter(t=>x.includes(t.id))}l=l.filter(t=>!t.feat||feat(t.feat));if(m==='reminders'&&P.role==='foreman')l=l.map(t=>({...t,e:'foreman.html?tab=activities'}));return l}
+function tabsFor(m){const a=ACC[P.role];let l;if(a===A)l=TABS[m]||[];else{const x=a&&a[m];if(!x)return[];l=x===A?TABS[m]:TABS[m].filter(t=>x.includes(t.id))}l=l.filter(t=>!t.feat||feat(t.feat));if(m==='progress'&&P.role==='foreman')l=[...l].sort((a,b)=>(b.id==='dr')-(a.id==='dr'));if(m==='reminders'&&P.role==='foreman')l=l.map(t=>({...t,e:'foreman.html?tab=activities'}));return l}
 
 (async()=>{P=await requireRole();if(!P)return;
  await loadFeatures();const {data}=await cq('sites',()=>db.from('sites').select('id,name,status,project_type').order('name'));const S=(data||[]).filter(s=>s.status!=='archived');
@@ -53,7 +53,7 @@ async function homeTab(el){const ms=MODS.filter(m=>m.id!=='home'&&tabsFor(m.id).
  el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div><div id="homebody"></div>`;
  const b=$('homebody');if(P.role==='contractor')await contractorDashTab(b);else if(SITE)await progOv2(b);else b.innerHTML='<div class="box">You are not on any project yet. Ask the contractor to add you in More, Site team.</div>'}
 function showTab(i){TI=i;document.querySelectorAll('#tabs button').forEach((b,j)=>b.classList.toggle('on',j==i));show()}
-async function show(){const t=tabsFor(CUR)[TI],el=$('tab');if(!t)return;el.onclick=el.onchange=null;el._f=null;el._proj='';delete el.dataset.kind;
+async function show(){const t=tabsFor(CUR)[TI];if(!t)return;const el=document.createElement('div');el._proj='';$('tab').replaceChildren(el);
  if(!SITE&&!t.noSite){el.innerHTML='<div class="box">No site selected. '+(P.role==='contractor'?'Create one in More, then Projects.':'You are not on any project yet. Ask the contractor to add you in More, Site team.')+'</div>';return}
  if(t.e){el.innerHTML=`<iframe src="${t.e}${t.e.includes('?')?'&':'?'}embed=1${t.noSite?'':'&site='+SITE}"></iframe>`;return}
  el.innerHTML='<div class="box">Loading...</div>';try{t.f?await t.f(el):await crud(el,CFG[t.c])}catch(e){el.innerHTML='<div class="box err">'+esc(e.message)+'</div>'}}
