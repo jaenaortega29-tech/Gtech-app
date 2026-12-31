@@ -26,7 +26,7 @@ async function boardTab(el) {
     bSafe(Q('equipment').select('name,kind,status,daily_cost').eq('site_id', SITE)),
     bSafe(Q('project_assignments').select('member_id,team_members(full_name,member_type,phone,active)').eq('site_id', SITE)),
     bSafe(Q('labour_payments').select('amount').eq('site_id', SITE)), bSafe(Q('subcontract_payments').select('amount').eq('site_id', SITE))]);
-  if (here() !== start) return; // the user opened another tab while this was loading
+  if (here() !== start) return;
   const S = s.data || {}, last = rp[rp.length - 1], prog = last && last.progress_pct != null ? +last.progress_pct : null;
   const tot = S.start_date && S.planned_end ? ddays(S.start_date, S.planned_end) : null, used = S.start_date && tot > 0 ? Math.max(0, Math.min(100, Math.round(ddays(S.start_date, td) / tot * 100))) : null;
   const left = S.planned_end ? ddays(td, S.planned_end) : null, openI = is.filter(i => i.status !== 'closed'), pend = cr.filter(c => c.status === 'pending'), appr = cr.filter(c => c.status === 'approved');
@@ -101,7 +101,6 @@ async function boardTab(el) {
   mk('b7', { type: 'bar', data: { labels: ['Contract', 'Invoiced', 'Received'], datasets: [{ data: [cv, invd, recd], backgroundColor: ['#374151', '#0ea5e9', '#16a34a'] }] }, options: { plugins: { legend: { display: false } } } });
   BTIMER = setInterval(() => { if (!document.getElementById('bdroot') || document.hidden) { if (!document.getElementById('bdroot')) { clearInterval(BTIMER); BTIMER = null; } return; } boardTab(el); }, 120000);
 }
-
 // Building view: a front elevation coloured from the wording of daily reports.
 const BV_PARTS = [['slab', /slab|decking/], ['columns', /column/], ['walls', /wall|masonry/], ['plaster', /plaster/], ['finishes', /tile|tiling|paint|finishes|door|window/]];
 const BV_WORDS = ['ground', 'first|1st', 'second|2nd', 'third|3rd', 'fourth|4th', 'fifth|5th', 'sixth|6th'];
