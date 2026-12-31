@@ -42,11 +42,12 @@ async function insertOrQueue(table, row) {
 // one daily report: report + photos + materials used + labour. Returns null or an error object.
 async function sendReport(pl) {
   const old = (await db.from('daily_reports').select('id,work_done').eq('site_id', pl.site).eq('report_date', pl.date).maybeSingle()).data;
-  const ph0 = old && old.work_done === 'Site photos', row = { site_id: pl.site, foreman_id: pl.foreman, report_date: pl.date,
+  const edit = !!old && pl.edit === old.id && pl.date === new Date().toLocaleDateString('en-CA'), ph0 = !!old && (old.work_done === 'Site photos' || edit), row = { site_id: pl.site, foreman_id: pl.foreman, report_date: pl.date,
     stage: pl.stage, work_done: pl.work, progress_pct: pl.prog || null, next_day_cash_needed: pl.cash || 0, next_day_plan: pl.plan };
   const { data: rep, error } = await (ph0 ? db.from('daily_reports').update(row).eq('id', old.id) : db.from('daily_reports').insert(row)).select().single();
   if (error) return error.code === '23505' ? { message: 'A report for this site and date already exists' } : error;
   const fail = async e => { try { if (!ph0) await db.from('daily_reports').delete().eq('id', rep.id); } catch (_) {} return { message: 'Failed, nothing saved: ' + e.message }; };
+  const before = {}; if (edit) for (const t of ['daily_material_usage', 'daily_labour']) { const r = await db.from(t).select('id').eq('report_id', rep.id); if (r.error) return r.error; before[t] = r.data.map(x => x.id); }
   for (const [i, f] of pl.files.entries()) {
     const path = `${pl.site}/${rep.id}/${Date.now()}_${i}.${(f.name.split('.').pop() || 'jpg')}`;
     const up = await db.storage.from('site-photos').upload(path, await shrink(f)); if (up.error) return fail(up.error);
@@ -54,6 +55,7 @@ async function sendReport(pl) {
   }
   if (pl.uses.length) { const e = (await db.from('daily_material_usage').insert(pl.uses.map(u => ({ ...u, report_id: rep.id, site_id: pl.site, used_on: pl.date })))).error; if (e) return fail(e); }
   if (pl.wk.length) { const e = (await db.from('daily_labour').insert(pl.wk.map(w => ({ ...w, report_id: rep.id, site_id: pl.site, worked_on: pl.date })))).error; if (e) return fail(e); }
+  for (const t in before) if (before[t].length) { const e = (await db.from(t).delete().in('id', before[t])).error; if (e) return { message: 'Saved, but the old lines were not removed: ' + e.message }; }
   return null;
 }
 
