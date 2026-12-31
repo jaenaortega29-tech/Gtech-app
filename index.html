@@ -82,10 +82,11 @@ $('go').onclick=async()=>{$('err').textContent='';const email=$('email').value.t
  if(r.error){const f=lock();f.n=(f.n||0)+1;f.t=Date.now();if(f.n>5)f.n=1;try{localStorage.setItem('csmis_fail',JSON.stringify(f))}catch(_){}
   return $('err').textContent=/invalid login/i.test(r.error.message)?'Wrong email or password. If you forgot it, tap Forgot password.':r.error.message}
  try{localStorage.removeItem('csmis_fail');if($('rem').checked)localStorage.setItem('csmis_email',email);else localStorage.removeItem('csmis_email')}catch(_){}
- sessionStorage.removeItem('csmis_site');chooseStep()};
+ sessionStorage.removeItem('csmis_site');localStorage.removeItem('csmis_lock');chooseStep()};
 
 async function chooseStep(){const p=await getProfile();if(!p){show('vLogin');return $('err').textContent='Signed in, but no profile was found. Ask your contractor.'}
  if(p.role==='contractor'){sessionStorage.removeItem('csmis_site');location.href='app.html';return}
+ if((localStorage.getItem('csmis_lock')||'').split('|')[0]===p.id){location.href='app.html';return}
  $('who').innerHTML=`Signed in as <b>${esc(p.full_name||p.email)}</b> (${esc(String(p.role).replace(/_/g,' '))})`;
  const [a,b,c]=await Promise.all([db.rpc('public_sites'),db.from('sites').select('id'),db.from('site_access_requests').select('site_id,status').eq('user_id',p.id)]);
  const all=a.data||[],mine=new Set((b.data||[]).map(x=>x.id)),req=Object.fromEntries((c.data||[]).map(x=>[x.site_id,x.status]));
@@ -99,7 +100,7 @@ async function chooseStep(){const p=await getProfile();if(!p){show('vLogin');ret
   const r=await db.rpc('request_site_access',{p_site:x.dataset.id});if(r.error){$('serr').className='msg err';return $('serr').textContent=r.error.message}
   $('serr').className='msg ok';$('serr').textContent='Request sent. You can sign in to this site once the contractor approves it.';chooseStep()}}
 
-$('out').onclick=async()=>{await db.auth.signOut();localStorage.removeItem('csmis_profile');sessionStorage.removeItem('csmis_site');$('pw').value='';show('vLogin')};
+$('out').onclick=async()=>{await db.auth.signOut();localStorage.removeItem('csmis_profile');localStorage.removeItem('csmis_lock');sessionStorage.removeItem('csmis_site');$('pw').value='';show('vLogin')};
 
 // forgot password
 $('forgot').onclick=()=>{$('femail').value=$('email').value;$('ferr').textContent='';show('vForgot')};
