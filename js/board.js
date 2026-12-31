@@ -4,6 +4,7 @@ let BCH = [], BTIMER = null;
 const bSafe = async p => { try { const r = await p; return r.data || []; } catch (e) { return []; } };
 
 async function boardTab(el) {
+  const here = () => typeof CUR === 'undefined' ? '' : CUR + '|' + TI, start = here();
   await loadChart(); BCH.forEach(c => c.destroy()); BCH = []; if (BTIMER) { clearInterval(BTIMER); BTIMER = null; }
   const Q = t => db.from(t), td = today(), wk = monday(), d14 = iso(new Date(Date.now() - 13 * 864e5)), d7 = iso(new Date(Date.now() - 6 * 864e5));
   const [s, rp, dl, wr, at, rc, sk, bq, bp, inv, cp, bl, cr, is, sf, eq, ma, lp, sp] = await Promise.all([
@@ -25,6 +26,7 @@ async function boardTab(el) {
     bSafe(Q('equipment').select('name,kind,status,daily_cost').eq('site_id', SITE)),
     bSafe(Q('project_assignments').select('member_id,team_members(full_name,member_type,phone,active)').eq('site_id', SITE)),
     bSafe(Q('labour_payments').select('amount').eq('site_id', SITE)), bSafe(Q('subcontract_payments').select('amount').eq('site_id', SITE))]);
+  if (here() !== start) return;
   const S = s.data || {}, last = rp[rp.length - 1], prog = last && last.progress_pct != null ? +last.progress_pct : null;
   const tot = S.start_date && S.planned_end ? ddays(S.start_date, S.planned_end) : null, used = S.start_date && tot > 0 ? Math.max(0, Math.min(100, Math.round(ddays(S.start_date, td) / tot * 100))) : null;
   const left = S.planned_end ? ddays(td, S.planned_end) : null, openI = is.filter(i => i.status !== 'closed'), pend = cr.filter(c => c.status === 'pending'), appr = cr.filter(c => c.status === 'approved');
@@ -98,4 +100,41 @@ async function boardTab(el) {
   mk('b6', { type: 'bar', data: { labels: Object.keys(stageDays), datasets: [{ label: 'Days', data: Object.values(stageDays), backgroundColor: palette }] }, options: { plugins: { legend: { display: false } } } });
   mk('b7', { type: 'bar', data: { labels: ['Contract', 'Invoiced', 'Received'], datasets: [{ data: [cv, invd, recd], backgroundColor: ['#374151', '#0ea5e9', '#16a34a'] }] }, options: { plugins: { legend: { display: false } } } });
   BTIMER = setInterval(() => { if (!document.getElementById('bdroot') || document.hidden) { if (!document.getElementById('bdroot')) { clearInterval(BTIMER); BTIMER = null; } return; } boardTab(el); }, 120000);
+}
+// Building view: a front elevation coloured from the wording of daily reports.
+const BV_PARTS = [['slab', /slab|decking/], ['columns', /column/], ['walls', /wall|masonry/], ['plaster', /plaster/], ['finishes', /tile|tiling|paint|finishes|door|window/]];
+const BV_WORDS = ['ground', 'first|1st', 'second|2nd', 'third|3rd', 'fourth|4th', 'fifth|5th', 'sixth|6th'];
+function bvRead(state, text) {
+  String(text || '').toLowerCase().split(/[.;\n]+/).forEach(line => {
+    const floors = BV_WORDS.map((w, i) => new RegExp(`\\b(${w})\\b`).test(line) ? i : null).filter(i => i !== null);
+    const done = /complet|done|finished|casted|was cast/.test(line) && !/\bnot\b|ongoing|in progress|partly|started/.test(line);
+    BV_PARTS.forEach(([part, re]) => { if (re.test(line)) floors.forEach(f => { const k = f + part; if (state[k] !== 'done') state[k] = done ? 'done' : 'going'; }); });
+  });
+  return state;
+}
+async function buildingTab(el) {
+  const here = () => CUR + '|' + TI, start = here();
+  const [s, r] = await Promise.all([db.from('sites').select('name').eq('id', SITE).single(),
+    db.from('daily_reports').select('work_done').eq('site_id', SITE).order('report_date')]);
+  if (here() !== start) return;
+  if (r.error) return el.innerHTML = `<div class="box err">${esc(r.error.message)}</div>`;
+  const st = {};
+  if (/ruthiruini/i.test(s.data?.name || '')) { [0, 1, 2, 3].forEach(f => st[f + 'slab'] = st[f + 'columns'] = 'done'); st['4slab'] = 'going'; }
+  r.data.forEach(x => bvRead(st, x.work_done));
+  const col = k => ({ done: '#16a34a', going: '#f59e0b' }[st[k]] || '#e5e7eb');
+  const box = (x, y, w, h, k) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col(k)}" stroke="#374151"><title>${k}: ${st[k] || 'not reported'}</title></rect>`;
+  let svg = '';
+  for (let f = 6; f >= 0; f--) {
+    const y = (6 - f) * 56 + 4;
+    svg += `<text x="0" y="${y + 30}" font-size="13" fill="currentColor">${f ? 'F' + f : 'G'}</text>`;
+    for (let u = 0; u < 4; u++) {
+      const x = 28 + u * 80;
+      if (f) svg += box(x + 8, y, 64, 44, f + 'walls') + box(x + 14, y + 8, 22, 28, f + 'plaster') + box(x + 44, y + 8, 22, 18, f + 'finishes');
+      else svg += `<text x="${x + 32}" y="${y + 28}" font-size="16" text-anchor="middle">🚗</text>`;
+      svg += box(x, y, 8, 44, f + 'columns');
+    }
+    svg += box(340, y, 8, 44, f + 'columns') + box(28, y + 44, 320, 10, f + 'slab');
+  }
+  el.innerHTML = `<div class="box"><h3>${esc(s.data?.name || 'Building')}</h3><svg viewBox="0 0 350 400" style="width:100%;max-width:520px">${svg}</svg>
+    <p>🟩 done · 🟧 ongoing · ⬜ not reported</p><p class="sub">Large panel: walls. Tall inner box: plaster. Small box: finishes. Posts: columns. Bar under each floor: that floor's slab.</p></div>`;
 }
