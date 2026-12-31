@@ -231,3 +231,73 @@
     $('hq').oninput = e => { const w = e.target.value.toLowerCase().trim(); el.querySelectorAll('details.hq').forEach(d => { d.style.display = !w || d.textContent.toLowerCase().includes(w) ? '' : 'none'; if (w && d.style.display === '') d.open = true; }); };
   }
 })();
+
+// ===== Plumbing and Electrical sections =====
+const TRADE = {
+  plumbing: { n: 'Plumbing', ic: '🚿', cat: /^plumbing/, re: /plumb|\bppr\b|waste (pipe|bend|tee)|stop ?cock|tangit|ngige/i },
+  electrical: { n: 'Electrical', ic: '💡', cat: /^electrical/, re: /electric|conduit|cable|switch|junction box|breaker/i }
+};
+async function tradeTab(el, t) {
+  const c = TRADE[t];
+  const [w, r, m, mats, cost] = await Promise.all([
+    db.from('trade_work').select('*').eq('site_id', SITE).eq('trade', t).order('sort'),
+    db.from('trade_receipts').select('*').eq('site_id', SITE).eq('trade', t).order('receipt_date', { ascending: false }),
+    db.from('v_receipts_full').select('material_id,material_name,unit,qty,received_date,supplier_name').eq('site_id', SITE).order('received_date'),
+    db.from('materials').select('id,category'),
+    db.from('cost_entries').select('entry_date,supplier,section,description,amount').eq('site_id', SITE).order('entry_date')]);
+  if (w.error || r.error) { el.innerHTML = `<div class="box err">Run trades.sql in Supabase first. (${esc((w.error || r.error).message)})</div>`; return; }
+  const W = w.data, R = r.data, cat = Object.fromEntries((mats.data || []).map(x => [x.id, x.category]));
+  const ML = (m.data || []).filter(x => c.cat.test(cat[x.material_id] || '') || c.re.test(x.material_name));
+  const CL = (cost.data || []).filter(x => c.re.test([x.section, x.description, x.supplier].join(' ')));
+  const sum = (a, f) => a.reduce((s, x) => s + +f(x), 0);
+  const table = (head, rows) => `<div class="scroll"><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(x => `<tr>${x.map(v => `<td>${v}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing yet.</td></tr>`}</table></div>`;
+  const earned = sum(W.filter(x => x.done), x => x.agreed), paid = sum(W, x => x.paid);
+  const summary = `<p>Agreed: <b>${KES(sum(W, x => x.agreed))}</b><br>Work done: <b>${KES(earned)}</b><br>Paid: <b>${KES(paid)}</b><br>Owed for done work: <b>${KES(earned - paid)}</b></p>`;
+  const workRows = W.map(x => [esc(x.label), x.done ? '✅ Done' : '⏳ Pending', KES(x.agreed), KES(x.paid)]);
+  const matTables = `<h3>Receipts saved here (${KES(sum(R, x => x.amount))})</h3>${table(['Date', 'Supplier', 'Item', 'Qty', 'Amount', 'Photo'], R.map(x => [esc(x.receipt_date), esc(x.supplier || ''), esc(x.item), x.qty ?? '', KES(x.amount), x.photo_path ? `<button type="button" data-photo="${esc(x.photo_path)}">View</button>` : '']))}
+    <h3>From material ledger</h3>${table(['Date', 'Material', 'Qty', 'Supplier'], ML.map(x => [esc(x.received_date), esc(x.material_name), `${x.qty} ${esc(x.unit || '')}`, esc(x.supplier_name || '')]))}
+    <h3>From cost ledger (${KES(sum(CL, x => x.amount))})</h3>${table(['Date', 'Supplier', 'Item', 'Amount'], CL.map(x => [esc(x.entry_date || ''), esc(x.supplier || ''), esc(x.description || ''), KES(x.amount)]))}
+    <p class="sub">The same purchase may appear in more than one list, so the lists are not added together.</p>`;
+  el.innerHTML = `<div class="box"><h3>${c.n} works</h3>${summary}<button type="button" id="trp">Print report</button></div>
+    <div class="box"><h3>Progress and payments</h3><p class="sub">Tick finished work and type the total paid for each line.</p>
+      ${W.map(x => `<div data-w="${x.id}" style="border-top:1px solid #ddd;padding:6px 0"><label><input type="checkbox" class="dn" style="width:auto" ${x.done ? 'checked' : ''}> ${esc(x.label)} (${KES(x.agreed)})</label><label>Paid<input type="number" class="pd" value="${+x.paid}"></label></div>`).join('')}
+      <div class="row"><div><label>New work line</label><input id="trl" placeholder="e.g. Floor 4, Unit A"></div><div><label>Agreed amount</label><input id="tra" type="number"></div></div><button type="button" id="tradd">Add line</button></div>
+    <div class="box"><h3>Add a material receipt</h3>
+      <label>Date<input id="trd" type="date" value="${today()}"></label><label>Supplier<input id="trs"></label><label>Item<input id="tri"></label>
+      <label>Quantity<input id="trq" type="number" step="any"></label><label>Amount (KES)<input id="trm" type="number" step="any"></label>
+      <label>Photo of receipt<input id="trf" type="file" accept="image/*"></label><div class="err" id="tre"></div><button type="button" id="trsave">Save receipt</button></div>
+    <div class="box">${matTables}</div>`;
+  const done = res => res.error ? alert(res.error.message) : tradeTab(el, t);
+  el.onchange = async e => {
+    const row = e.target.closest('[data-w]'); if (!row) return;
+    done(await db.from('trade_work').update({ done: row.querySelector('.dn').checked, paid: +row.querySelector('.pd').value || 0 }).eq('id', row.dataset.w));
+  };
+  el.onclick = async e => {
+    const id = e.target.id;
+    if (e.target.dataset.photo) {
+      const u = await db.storage.from('site-docs').createSignedUrl(e.target.dataset.photo, 600);
+      if (u.error) return alert(u.error.message);
+      location.href = u.data.signedUrl;
+    } else if (id === 'trp') printHTML(c.n + ' works', summary + table(['Work', 'Status', 'Agreed', 'Paid'], workRows) + matTables.replace(/<button[^>]*>View<\/button>/g, 'Yes'));
+    else if (id === 'tradd') {
+      const label = $('trl').value.trim(); if (!label) return alert('Type a name for the work line.');
+      done(await db.from('trade_work').insert({ site_id: SITE, trade: t, label, agreed: +$('tra').value || 0, sort: 100 + W.length }));
+    } else if (id === 'trsave') {
+      const item = $('tri').value.trim(), amount = +$('trm').value, f = $('trf').files[0];
+      if (!item || !(amount > 0)) return $('tre').textContent = 'Enter the item and amount.';
+      e.target.disabled = true;
+      let photo_path = null;
+      if (f) {
+        photo_path = `${SITE}/receipts/${Date.now()}.${f.name.split('.').pop()}`;
+        const up = await db.storage.from('site-docs').upload(photo_path, f);
+        if (up.error) { e.target.disabled = false; return $('tre').textContent = up.error.message; }
+      }
+      done(await db.from('trade_receipts').insert({ site_id: SITE, trade: t, receipt_date: $('trd').value || today(), supplier: $('trs').value.trim(), item, qty: +$('trq').value || null, amount, photo_path }));
+    }
+  };
+}
+Object.entries(TRADE).forEach(([id, c]) => {
+  MODS.push({ id, n: c.n, ic: c.ic, d: c.n + ' works, receipts and payments' });
+  TABS[id] = [{ id: 'w', l: c.n, f: el => tradeTab(el, id) }];
+  ['site_manager', 'qs'].forEach(role => { if (ACC[role] && typeof ACC[role] === 'object') ACC[role][id] = ['w']; });
+});
