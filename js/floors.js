@@ -30,13 +30,15 @@ async function floorTab(el) {
     db.from('v_receipt_costs').select('id,qty,total_cost').eq('site_id', SITE),
     db.from('contractor_invoices').select('*').eq('site_id', SITE).order('inv_date')]);
   if (us.error) { el.innerHTML = `<div class="box err">Run sql/30_floor_works.sql in Supabase first. (${esc(us.error.message)})</div>`; return; }
+  const fd = await db.from('floor_stage_done').select('section,amount,assumed_paid').eq('site_id', SITE), DN = fd.data || [];
   const R = rc.data || [], U = us.data || [], edit = FIN.includes(P.role), use = OPS(P.role), B = (bq.data || []).filter(b => edit || b.kind === 'main');
   const left = r => +r.qty - U.filter(u => u.receipt_id === r.id).reduce((a, u) => a + +u.qty_used, 0);
   const stages = fwFloor === 0 ? FW_GROUND : FW_UPPER;
 
   const body = name => {
     const key = tag + name, lines = B.filter(b => b.section === key), used = U.filter(u => u.floor_stage === key), free = R.filter(r => left(r) > 0);
-    return `<h3>Bill of quantities</h3>${lines.map(b => `<div class="row" data-b="${b.id}"><div style="grid-column:1/-1">${esc(b.description)} (${esc(b.unit || '-')})</div>
+    const done = DN.find(d => d.section === key);
+    return `${done ? `<p class="ok"><b>Completed: ${KES(done.amount)}</b> (${done.assumed_paid ? 'assumed paid' : 'invoiced'})</p>` : edit && lines.length && !fd.error ? `<button class="mini" data-done="${esc(key)}">Mark complete and invoice</button>` : ''}<h3>Bill of quantities</h3>${lines.map(b => `<div class="row" data-b="${b.id}"><div style="grid-column:1/-1">${esc(b.description)} (${esc(b.unit || '-')})</div>
       <div><label>Qty</label><input type="number" step="any" data-f="qty" value="${+b.qty}" ${edit ? '' : 'disabled'}></div><div><label>Rate</label><input type="number" step="any" data-f="rate" value="${+b.rate}" ${edit ? '' : 'disabled'}></div></div>`).join('') || '<p class="sub">No lines yet.</p>'}
       <p><b>Total: ${KES(lines.reduce((a, b) => a + b.qty * b.rate, 0))}</b></p>
       ${edit ? `<div class="row"><div><label>Item</label><input class="nd"></div><div><label>Unit</label><input class="nu"></div><div><label>Qty</label><input class="nq" type="number" step="any"></div><div><label>Rate</label><input class="nr" type="number" step="any"></div></div><button class="mini" data-add="${esc(key)}">Add BOQ line</button>` : ''}
@@ -47,7 +49,7 @@ async function floorTab(el) {
   };
 
   const summary = edit ? floorSummary(B, R, U, co.data || [], ci.data || []) : '';
-  el.innerHTML = summary + `<div class="box"><label>Floor</label><select id="fwf">${Array.from({ length: 21 }, (_, i) => `<option value="${i}" ${i === fwFloor ? 'selected' : ''}>${fwName(i)}</option>`).join('')}</select></div>` +
+  el.innerHTML = summary + (DN.length ? `<div class="box"><b>Completed work (BOQ): ${KES(DN.reduce((a, d) => a + +d.amount, 0))}</b><br>Assumed paid: ${KES(DN.filter(d => d.assumed_paid).reduce((a, d) => a + +d.amount, 0))}<br>Invoiced: ${KES(DN.filter(d => !d.assumed_paid).reduce((a, d) => a + +d.amount, 0))}</div>` : '') + `<div class="box"><label>Floor</label><select id="fwf">${Array.from({ length: 21 }, (_, i) => `<option value="${i}" ${i === fwFloor ? 'selected' : ''}>${fwName(i)}</option>`).join('')}</select></div>` +
     stages.map(([n, needs], i) => `<details class="box" data-s="${esc(n)}" ${fwOpen === n ? 'open' : ''}><summary><b>${i + 1}. ${esc(n)}</b>${needs ? `<br><small class="sub">Order: ${esc(needs)}</small>` : ''}</summary>${body(n)}</details>`).join('');
 
   $('fwf').onchange = e => { fwFloor = +e.target.value; fwOpen = ''; floorTab(el); };
@@ -63,7 +65,11 @@ async function floorTab(el) {
     const t = e.target, box = t.closest('[data-s]'); if (!box || t.tagName !== 'BUTTON') return;
     const q = s => box.querySelector(s), fail = m => q('.fe').textContent = m;
     let res;
-    if (t.dataset.add) {
+    if (t.dataset.done) {
+      if (!confirm(`Mark ${t.dataset.done} complete and invoice the client?`)) return;
+      t.disabled = true;
+      res = await db.from('floor_stage_done').insert({ site_id: SITE, section: t.dataset.done });
+    } else if (t.dataset.add) {
       if (!q('.nd').value.trim()) return fail('Type the item name.');
       t.disabled = true;
       res = await db.from('boq_items').insert({ site_id: SITE, kind: 'main', section: t.dataset.add, description: q('.nd').value.trim(), unit: q('.nu').value.trim(), qty: +q('.nq').value || 0, rate: +q('.nr').value || 0 });
