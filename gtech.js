@@ -209,14 +209,14 @@
   const stageName = k => STAGE_NAME[k] || String(k || 'Other works').replace(/_/g, ' ');
   const cleanCap = c => String(c || '').replace(/^\[import\]\s*/, '');
   async function galleryTab(el) {
-    const [rows, site] = await Promise.all([q(db.from('daily_reports').select('id,report_date,stage,work_done,daily_report_photos(storage_path,caption)').eq('site_id', SITE).order('report_date', { ascending: true })),
+    const [rows, site] = await Promise.all([q(db.from('daily_reports').select('id,report_date,stage,work_done,daily_report_photos(storage_path,caption)').eq('site_id', SITE).order('report_date', { ascending: false })),
       q(db.from('sites').select('name').eq('id', SITE))]);
     const withPics = rows.filter(r => (r.daily_report_photos || []).length), n = withPics.reduce((t, r) => t + r.daily_report_photos.length, 0);
     let seed = null;
     if (P.role === 'contractor' && /ruth|roth/i.test((site[0] || {}).name || '')) { try { const r = await fetch('seed/ruthiruini/manifest.json'); if (r.ok) seed = await r.json(); } catch (e) { } }
     const have = new Set(withPics.flatMap(r => r.daily_report_photos.map(p => p.storage_path.split('/').pop())));
     const todo = seed ? seed.batches.filter(b => b.photos.some(p => !have.has('seed-' + p.file))) : [];
-    el.innerHTML = `<div class="box"><h3>Site photos (${n})</h3><p class="sub">Arranged in the order the work was done, with the stage of work on each group. Tap a photo to open it full size.</p><label>Date</label><input type="date" id="gpd" value="${today()}"><label>Add photos from gallery or camera</label><input type="file" id="gpf" accept="image/*" multiple><div id="gps"></div></div>`
+    el.innerHTML = `<div class="box"><h3>Site photos (${n})</h3><p class="sub">Newest photos first, with the stage of work on each group. Tap a photo to open it full size.</p><label>Date</label><input type="date" id="gpd" value="${today()}"><label>Add photos from gallery or camera</label><input type="file" id="gpf" accept="image/*" multiple><div id="gps"></div></div>`
       + (todo.length ? `<div class="box"><h3>Load the Ruthiruini photos</h3><p class="sub">${todo.reduce((t, b) => t + b.photos.length, 0)} photos are ready, grouped by stage in the order taken. The photos carry no date, so set the real date for each group (a different date for each).</p>${todo.map((b, i) => `<div style="margin:6px 0"><b>${esc(b.title)}</b> <span class="gch">${esc(stageName(b.stage))}</span> <small>${b.photos.length} photo${b.photos.length > 1 ? 's' : ''}</small><br><input type="date" data-b="${seed.batches.indexOf(b)}" value="${ldate(new Date(Date.now() - (todo.length - i) * 864e5))}"></div>`).join('')}<button id="gimp" style="margin-top:8px">Load photos</button> <span id="gmsg" class="sub"></span></div>` : '')
       + withPics.map(r => `<div class="box"><b>${D(r.report_date)}</b> <span class="gch">${esc(stageName(r.stage))}</span><br><small>${esc(r.work_done || '')}</small><div class="gph" style="margin-top:6px">${r.daily_report_photos.map(p => `<a href="${pub('site-photos', p.storage_path)}" target="_blank"><img loading="lazy" title="${esc(cleanCap(p.caption))}" src="${pub('site-photos', p.storage_path)}"></a>`).join('')}</div></div>`).join('')
       || (todo.length ? '' : '<div class="box">No photos yet. Foremen add photos in a daily report and they appear here.</div>');
