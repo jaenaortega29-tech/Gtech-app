@@ -35,6 +35,23 @@ function parseBlockLedger(text) {
   }
   return out;
 }
+// Supplier matching: "Sakim hardware" joins "SACEEM / SAKIM HARDWARE".
+const slWords = n => n.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 3 && !/^(hardware|enterprises|supermarket|reinforcement|materials|classic|steel|cement)$/.test(w));
+const slMatch = (name, names) => { const w = slWords(name); return names.find(n => slWords(n).some(x => w.includes(x))) || name.trim(); };
+const slDay = d => d ? d.split('-').reverse().join('/') : '';
+const slISO = d => { const p = d.split(/[\/.]/); return p.length === 3 ? `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}` : ''; };
+// One entry per line (date, item, amount); a line without an amount names the supplier. Table rows work too.
+function parseQuick(text, first) {
+  const out = []; let sup = first;
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.replace(/\|/g, '  ').replace(/[#*\\]/g, '').trim(); let m;
+    if (/SUMMARY|FINAL.*TOTAL/i.test(l)) break;
+    if (!l || /^[-\s:─]+$/.test(l) || /TOTAL|^(Date|Description|Category)\b/i.test(l)) continue;
+    if ((m = l.match(/^(?:(\d\d?[\/.]\d\d?[\/.]\d{4})\s+)?(.*[a-zA-Z].*?)\s+(?:KES\s*)?(\d[\d,]*)$/))) out.push({ date: m[1] ? slISO(m[1]) : '', supplier: sup, description: m[2].replace(/\s{2,}/g, ' '), amount: +m[3].replace(/,/g, '') });
+    else if (l.length < 70) sup = l.replace(/^\d+\.\s*/, '');
+  }
+  return out;
+}
 const slSum = (rows, k) => Object.entries(rows.reduce((o, r) => { const g = k(r); o[g] = (o[g] || 0) + Number(r.amount); return o; }, {}));
 const slBars = list => { const max = Math.max(...list.map(x => x[1]), 1); return list.map(([n, v]) => `<div style="margin:6px 0"><small>${esc(n)}: <b>${KES(v)}</b></small><div class="bar"><i style="width:${100 * v / max}%"></i></div></div>`).join(''); };
 
@@ -46,7 +63,7 @@ async function siteLedgerTab(el) {
   const table = rows => `<table><tr><th>Date</th><th>Supplier</th><th>Section</th><th>Description</th><th>KES</th></tr>${rows.map(r => `<tr><td>${r.entry_date || esc(r.date_note || r.note || '-')}</td><td>${esc(r.supplier)}</td><td>${esc(r.section)}</td><td>${esc(r.description)}</td><td>${Number(r.amount).toLocaleString()}</td></tr>`).join('')}</table>`;
   const total = rows => rows.reduce((a, r) => a + Number(r.amount), 0);
   el.innerHTML = `<div class="box"><b>Add purchases</b><p class="sub">Paste a ledger.</p>
-    <textarea id="slt" rows="6" style="width:100%"></textarea><button id="slp">Read pasted ledger</button><div id="slv" class="scroll"></div></div>
+    <p class="sub">Type the supplier on the first line, then one entry per line: 30/12/2026 Cement 7800</p><textarea id="slt" rows="6" style="width:100%"></textarea><button id="slp">Read pasted ledger</button><div id="slv" class="scroll"></div></div>
     <div class="box"><b>Total spent: ${KES(total(data))}</b>
       <div class="row"><div><label>Search</label><input id="slq" placeholder="cement, D16, 80782"></div><div><label>Supplier</label><select id="slf"><option value="">Everything</option>${sups.map(s => `<option value="${esc(s[0])}">${esc(s[0])}</option>`).join('')}</select></div>
       <div><label>From</label><input type="date" id="slfrom"></div><div><label>To</label><input type="date" id="slto"></div></div>
@@ -54,20 +71,27 @@ async function siteLedgerTab(el) {
     <div class="box"><b>By supplier</b>${slBars(sups)}</div><div class="box"><b>By month</b>${slBars(months)}</div><div class="box scroll" id="sll"></div>`;
   const chosen = () => { const f = $('slf').value, w = $('slq').value.trim().toLowerCase(), a = $('slfrom').value, z = $('slto').value;
     return data.filter(r => (!f || r.supplier === f) && (!w || `${r.description} ${r.supplier}`.toLowerCase().includes(w)) && (!a || (r.entry_date && r.entry_date >= a)) && (!z || (r.entry_date && r.entry_date <= z)) && (!$('slchk').checked || /possible repeat/i.test(r.date_note || ''))); };
-  const rowsHTML = a => { let run = 0; return `<table><tr><th>Date</th><th>Description</th><th>KES</th><th>Running</th><th></th></tr>${a.map(r => { run += Number(r.amount); return `<tr><td>${r.entry_date || esc(r.date_note || '-')}</td><td>${esc(r.description)}${r.entry_date && r.date_note ? `<br><small class="warn">${esc(r.date_note)}</small>` : ''}</td><td>${Number(r.amount).toLocaleString()}</td><td>${run.toLocaleString()}</td><td><button class="mini" data-ed="${r.id}">Edit</button> <button class="mini" data-rm="${r.id}">Delete</button></td></tr>`; }).join('')}</table>`; };
-  const list = () => { const rows = chosen(), open = rows.length < data.length; $('sll').innerHTML = `<b>${rows.length} entries: ${KES(total(rows))}</b>` + slGroups(rows).map(([n, a, t]) => slFold(n, a, t, rowsHTML(a))).join('') + (rows.length ? '' : 'Nothing to show.'); if (open) $('sll').querySelectorAll('details').forEach(d => d.open = true); };
+  const rowsHTML = a => { let run = 0; return `<table><tr><th>Date</th><th>Description</th><th>KES</th><th>Running</th><th></th></tr>${a.map(r => { run += Number(r.amount); return `<tr><td>${slDay(r.entry_date) || esc(r.date_note || '-')}</td><td>${esc(r.description)}${r.entry_date && r.date_note ? `<br><small class="warn">${esc(r.date_note)}</small>` : ''}</td><td>${Number(r.amount).toLocaleString()}</td><td>${run.toLocaleString()}</td><td><button class="mini" data-ed="${r.id}">Edit</button> <button class="mini" data-rm="${r.id}">Delete</button></td></tr>`; }).join('')}</table>`; };
+  const list = () => { const rows = chosen(), open = rows.length < data.length; $('sll').innerHTML = `<b>${rows.length} entries: ${KES(total(rows))}</b>` + slGroups(rows).map(([n, a, t]) => slFold(n, a, t, rowsHTML(a) + `<div data-new="${esc(n)}"><b>Add entry</b><input type="date" class="nd" value="${today()}"><input class="nx" placeholder="Description"><input class="na" type="number" placeholder="Amount KES"><button class="mini" data-add="1">Add</button></div>`)).join('') + (rows.length ? '' : 'Nothing to show.'); if (open) $('sll').querySelectorAll('details').forEach(d => d.open = true); };
   list(); ['slq', 'slf', 'slfrom', 'slto', 'slchk'].forEach(i => $(i).oninput = list);
-  $('sll').onclick = async e => { const d = e.target.dataset, id = d.rm || d.ed; if (!id) return; const x = data.find(r => String(r.id) === id); let r;
-    if (d.rm) { if (!confirm('Delete ' + x.description + ', ' + KES(x.amount) + '?')) return; r = await db.from('cost_entries').delete().eq('id', x.id); }
-    else { const desc = prompt('Description', x.description); if (desc == null) return; const amt = prompt('Amount (KES)', x.amount); if (amt == null) return; const date = prompt('Date (YYYY-MM-DD), or leave empty', x.entry_date || ''); if (date == null) return;
-      const n = Number(amt.replace(/[,\s]/g, '')); if (!desc.trim() || !(n > 0) || (date && !/^\d{4}-\d\d-\d\d$/.test(date))) return alert('Check the description, amount and date.');
-      r = await db.from('cost_entries').update({ description: desc.trim(), amount: n, entry_date: date || null }).eq('id', x.id); }
-    if (r.error) return alert(r.error.message); siteLedgerTab(el); };
+  $('sll').onclick = async e => { const t = e.target, d = t.dataset; let r;
+    if (d.add) { const box = t.closest('[data-new]'), desc = box.querySelector('.nx').value.trim(), amt = +box.querySelector('.na').value;
+      if (!desc || !(amt > 0)) return alert('Enter a description and amount.'); t.disabled = true;
+      r = await db.from('cost_entries').insert({ site_id: SITE, supplier: box.dataset.new, section: 'General', description: desc, amount: amt, entry_date: box.querySelector('.nd').value || null }); }
+    else if (d.ed) { const x = data.find(v => String(v.id) === d.ed), tr = t.closest('tr');
+      tr.innerHTML = `<td colspan="5"><input type="date" class="ed" value="${x.entry_date || ''}"><input class="ex" value="${esc(x.description)}"><input type="number" class="ea" value="${+x.amount}"><button class="mini" data-ok="${x.id}">Save</button></td>`; return; }
+    else if (d.ok) { const tr = t.closest('tr'), desc = tr.querySelector('.ex').value.trim(), amt = +tr.querySelector('.ea').value;
+      if (!desc || !(amt > 0)) return alert('Enter a description and amount.');
+      r = await db.from('cost_entries').update({ description: desc, amount: amt, entry_date: tr.querySelector('.ed').value || null }).eq('id', d.ok); }
+    else if (d.rm) { const x = data.find(v => String(v.id) === d.rm); if (!confirm('Delete ' + x.description + ', ' + KES(x.amount) + '?')) return; r = await db.from('cost_entries').delete().eq('id', x.id); }
+    else return;
+    if (r.error) { t.disabled = false; return alert(r.error.message); } siteLedgerTab(el); };
   $('slcsv').onclick = () => exportCSV('Cost ledger', ['Date', 'Note', 'Supplier', 'Description', 'KES'], chosen().map(r => [r.entry_date || '', r.date_note || '', r.supplier, r.description, Number(r.amount)]));
-  $('slpr').onclick = () => { const rows = chosen(); printHTML('Cost ledger - ' + $('site').selectedOptions[0].text, `<p><b>Total: ${KES(total(rows))}</b></p>` + tableHTML(['Supplier', 'Total KES'], slSum(rows, r => r.supplier).map(([n, v]) => [n, v.toLocaleString()])) + slGroups(rows).map(([n, a, t]) => `<h3>${esc(n)}: ${KES(t)}</h3>` + tableHTML(['Date', 'Description', 'KES'], a.map(r => [r.entry_date || r.date_note || '-', r.description, Number(r.amount).toLocaleString()]))).join(''), {}); };
+  $('slpr').onclick = () => { const rows = chosen(); printHTML('Cost ledger - ' + $('site').selectedOptions[0].text, `<p><b>Total: ${KES(total(rows))}</b></p>` + tableHTML(['Supplier', 'Total KES'], slSum(rows, r => r.supplier).map(([n, v]) => [n, v.toLocaleString()])) + slGroups(rows).map(([n, a, t]) => `<h3>${esc(n)}: ${KES(t)}</h3>` + tableHTML(['Date', 'Description', 'KES'], a.map(r => [slDay(r.entry_date) || r.date_note || '-', r.description, Number(r.amount).toLocaleString()]))).join(''), {}); };
   const preview = rows => {
-    rows = rows.filter(r => r.description && Number(r.amount) > 0).map(r => ({ ...r, supplier: r.supplier || 'Unnamed', section: r.section || 'General' }));
-    const key = r => [r.entry_date || r.date || '', r.supplier, r.description, Number(r.amount)].join('|').toLowerCase();
+    const names = sups.map(x => x[0]);
+    rows = rows.filter(r => r.description && Number(r.amount) > 0).map(r => ({ ...r, supplier: slMatch(r.supplier || 'Unnamed', names), section: r.section || 'General' }));
+    const key = r => [r.entry_date || r.date || '', slWords(r.supplier)[0] || r.supplier, Number(r.amount)].join('|').toLowerCase();
     const have = {}; data.forEach(r => have[key(r)] = (have[key(r)] || 0) + 1);
     const all = rows.length; rows = rows.filter(r => !(have[key(r)]-- > 0)); const dup = all - rows.length;
     $('slv').innerHTML = `<p><b>${rows.length} read: ${KES(total(rows))}</b>${dup ? `<br>${dup} already saved, so left out.` : ''}</p>${table(rows.map(r => ({ ...r, entry_date: r.date })))}<button id="sls">Save these</button>`;
@@ -75,5 +99,5 @@ async function siteLedgerTab(el) {
       const { error } = await db.from('cost_entries').insert(rows.map(r => ({ site_id: SITE, entry_date: r.date || null, date_note: r.note || null, supplier: r.supplier, section: r.section, description: r.description, amount: r.amount })));
       if (error) { $('sls').disabled = false; return alert(error.message); } siteLedgerTab(el); };
   };
-  $('slp').onclick = () => { const t = $('slt').value; preview(/^\s*Amount\b/mi.test(t) ? parseBlockLedger(t) : parseLedger(t)); };
+  $('slp').onclick = () => { const t = $('slt').value; preview(/^\s*Amount\b/mi.test(t) ? parseBlockLedger(t) : /^\d+[AB]?\.\s/m.test(t) && !/\|/.test(t) && !/^###/m.test(t) ? parseLedger(t) : parseQuick(t, 'Unnamed')); };
 }
