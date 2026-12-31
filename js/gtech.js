@@ -62,7 +62,7 @@
   }
   async function refreshSites() {
     const { data } = await db.from('sites').select('id,name,status').order('name');
-    const S = (data || []).filter(x => x.status !== 'archived');
+    const S = (data || []).filter(x => x.status !== 'archived' && (P.role === 'contractor' || x.id === SITE));
     $('site').innerHTML = S.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('') || '<option value="">No site yet</option>';
     if (!S.find(x => x.id == SITE)) { SITE = S[0] ? S[0].id : null; if (SITE) sessionStorage.setItem('csmis_site', SITE); }
     if (SITE) $('site').value = SITE;
@@ -85,7 +85,8 @@
       q(db.from('daily_reports').select('site_id,progress_pct,report_date').order('report_date')),
       q(db.from('foreman_visits').select('site_id,headcount,visit_date').gte('visit_date', since))]);
     const prog = {}; R.forEach(r => { if (r.progress_pct != null) prog[r.site_id] = Number(r.progress_pct); });
-    S.splice(0, S.length, ...S.filter(s => !s.deleted_at));
+    S.splice(0, S.length, ...S.filter(s => !s.deleted_at && (P.role === 'contractor' || s.id === SITE)));
+    if (P.role !== 'contractor') V.splice(0, V.length, ...V.filter(v => v.site_id === SITE));
     const act = S.filter(s => s.status !== 'completed' && s.status !== 'archived');
     const people = V.filter(v => v.visit_date === td).reduce((n, v) => n + (v.headcount || 0), 0);
     const days = Array.from({ length: 14 }, (_, i) => ldate(new Date(Date.now() - (13 - i) * 864e5)));

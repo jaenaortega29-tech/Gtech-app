@@ -30,7 +30,7 @@ async function requireRole(allowed) {
   return p;
 }
 
-async function logout() { localStorage.removeItem('csmis_profile'); sessionStorage.removeItem('csmis_site'); await db.auth.signOut(); location.href = 'index.html'; }
+async function logout() { localStorage.removeItem('csmis_profile'); localStorage.removeItem('csmis_lock'); sessionStorage.removeItem('csmis_site'); await db.auth.signOut(); location.href = 'index.html'; }
 
 // Shrinks photos before upload so each one is under 50 KB (Supabase free storage is small).
 // It tries smaller sizes and lower quality until the file fits. Non-images (PDF etc.) pass through unchanged.
