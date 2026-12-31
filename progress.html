@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site progress and reports</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{color-scheme:light}body{margin:0;background:#eef1ee;color:#17252d;font:16px/1.45 'Barlow Semi Condensed',system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:14px}h1{font-size:1.6rem;margin:6px 0}h2{font-size:1.2rem;margin:18px 0 4px;border-bottom:2px solid #17252d}h3{margin:10px 0 2px;font-size:1rem}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}select,input,button{font:inherit;padding:7px 10px;border:1px solid #17252d;background:#fff;color:inherit;border-radius:3px}
+button.on{background:#17252d;color:#fff}svg{width:100%;height:auto;background:#fff;border:1px solid #c5ceca}
+table{width:100%;border-collapse:collapse;background:#fff}td,th{border-bottom:1px solid #dde3e0;padding:5px 6px;text-align:left;vertical-align:top}
+p{margin:4px 0;white-space:pre-line}small,summary{color:#51636c}
+@media print{.bar,.ticks{display:none}body{background:#fff}}
+</style></head><body><main>
+<h1>Site progress and reports</h1>
+<div class="bar"><select id="site" aria-label="Site"></select><label>Floors above ground <input id="nf" type="number" min="0" max="12" style="width:4em"></label><a href="app.html">Back to app</a></div>
+<div id="msg" role="status"></div>
+<div id="draw"></div><div class="ticks" id="ticks"></div>
+<div class="bar"><button data-m="day">Daily</button><button data-m="week">Weekly</button><button data-m="month">Monthly</button>
+<button id="prev">Earlier</button><input id="date" type="date" aria-label="Report date"><button id="next">Later</button><button onclick="print()">Print</button></div>
+<div id="rep"></div></main>
+<script src="js/config.js"></script>
+<script>
+const db=supabase.createClient(CSMIS.SUPABASE_URL,CSMIS.SUPABASE_ANON_KEY),$=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const iso=d=>d.toISOString().slice(0,10),day=s=>new Date(s+'T00:00:00Z'),add=(s,n)=>{const d=day(s);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
+const nice=s=>day(s).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+// Week 1 starts Monday 1 Sep 2025, matching the site sheets (6 Oct = week 6, 3 Nov = week 10)
+const week=s=>Math.floor((day(s)-day('2025-09-01'))/6048e5)+1,weekName=s=>week(s)<1?'Mobilisation week':'Week '+week(s);
+const level=n=>n===0?'Foundation':n===1?'Ground floor':'Floor '+(n-1);
+const ITEMS={columns:'Columns up',walling:'Walling started',slab:'Slab cast'};
+const WORK=[['Excavation',/excavat|grading|hardcore|backfill/i],['Blinding',/blinding/i],['Steel fixing',/steel[ -]?fix|reinforc|\brings\b|binding wire|cut(ting)? (and|bars|lengths)/i],['Formwork',/formwork|plywood/i],['Concrete casting',/cast(ing|ed)?\b|concret/i],['Walling',/\bwall(ing|s)\b|stone wall/i],['Curing',/curing/i]];
+let R=[],U=[],T=[],mode='week',site;
+function levelOf(text,date){const m=text.match(/\b(ground|1st|2nd|3rd|4th|first|second|third|fourth)\s+(floor|slab)/i);
+ if(m){const k={ground:1,'1st':2,first:2,'2nd':3,second:3,'3rd':4,third:4,'4th':5,fourth:5}[m[1].toLowerCase()];return level(k)}
+ if(/foundation|\bbases?\b|blinding|backfill|excavat/i.test(text))return'Foundation';
+ let n=0;while(T.some(t=>t.level===n&&t.item==='slab'&&t.done_on<=date))n++;return level(n)}
+function parts(r){const [notes,tally]=r.work_done.split(/TALLY AS WRITTEN[^:]*:/);
+ const none=/no work done/i.test(notes);
+ return{notes:notes.replace(/FROM SITE SHEET:/g,'').trim(),tally:(tally||'').trim(),acts:none?[]:WORK.filter(w=>w[1].test(notes)).map(w=>w[0]),lvl:none?'No work':levelOf(notes,r.report_date)}}
+const used=list=>{const m={};list.forEach(u=>{const k=u.materials.name+'|'+u.materials.unit;m[k]=(m[k]||0)+Number(u.qty_used)});
+ return Object.keys(m).length?'<table><tr><th>Material used</th><th>Quantity</th></tr>'+Object.entries(m).sort().map(([k,q])=>{const[n,un]=k.split('|');return`<tr><td>${esc(n)}</td><td>${+q.toFixed(2)} ${esc(un)}</td></tr>`}).join('')+'</table>':'<p>No material use recorded.</p>'};
+function range(){const d=$('date').value;if(mode==='day')return[d,d];
+ if(mode==='week'){const a=add(d,-((day(d).getUTCDay()+6)%7));return[a,add(a,6)]}
+ const a=d.slice(0,8)+'01',e=day(a);e.setUTCMonth(e.getUTCMonth()+1);return[a,add(iso(e),-1)]}
+function report(){
+ document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+ const[a,z]=range(),rs=R.filter(r=>r.report_date>=a&&r.report_date<=z),us=U.filter(u=>u.used_on>=a&&u.used_on<=z);
+ const title=mode==='day'?`Daily report, ${nice(a)}`:mode==='week'?`${weekName(a)} report, ${nice(a)} to ${nice(z)}`:`Monthly report, ${day(a).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'})}`;
+ if(!rs.length&&!us.length){$('rep').innerHTML=`<h2>${title}</h2><p>Nothing is recorded for this period. Use Earlier or pick another date.</p>`;return}
+ const P=rs.map(r=>({r,...parts(r)})),count={};
+ P.forEach(p=>p.acts.forEach(x=>(count[p.lvl+': '+x]??=[]).push(p.r.report_date)));
+ let h=`<h2>${title}</h2>`;
+ if(mode!=='day')h+=`<p>${P.filter(p=>p.lvl!=='No work').length} working days recorded.</p><table><tr><th>Level and work</th><th>Days</th></tr>${Object.entries(count).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.length}</td></tr>`).join('')}</table>`;
+ h+=used(us);
+ h+=P.map(p=>`<h3>${weekName(p.r.report_date)}, ${nice(p.r.report_date)}</h3><small>${esc(p.lvl)}${p.acts.length?': '+p.acts.join(', ').toLowerCase():''}</small><p>${esc(p.notes)}</p>${p.tally?`<details><summary>Stock tally from the site sheet</summary><p>${esc(p.tally.replace(/; /g,'\n'))}</p></details>`:''}`).join('');
+ $('rep').innerHTML=h}
+function draw(){
+ const N=+$('nf').value+2,H=56,base=60+N*H,has=(n,i)=>T.some(t=>t.level===n&&t.item===i);
+ const poly=(p,f,s,x='')=>`<polygon points="${p}" fill="${f}" stroke="${s}" ${x}/>`;
+ let g='';
+ for(let n=0;n<N;n++){const y=base-n*H,t=y-H,dash='stroke-dasharray="4 4"';
+  if(has(n,'walling'))g+=poly(`70,${y} 270,${y} 270,${t} 70,${t}`,'#c57a50','#7d3f22')+poly(`270,${y} 350,${y-40} 350,${t-40} 270,${t}`,'#a5603c','#7d3f22')+[110,170,230].map(x=>`<rect x="${x-12}" y="${t+16}" width="24" height="22" fill="#dce9ef"/>`).join('');
+  for(const[x,o]of[[70,0],[170,0],[270,0],[350,40]])g+=`<line x1="${x}" y1="${y-o}" x2="${x}" y2="${t-o}" stroke="${has(n,'columns')?'#17252d':'#b7c1c5'}" stroke-width="${has(n,'columns')?5:1}" ${has(n,'columns')?'':dash}/>`;
+  const c=has(n,'slab');
+  g+=poly(`70,${t} 270,${t} 350,${t-40} 150,${t-40}`,c?'#2f9e55':'none',c?'#17603a':'#9aa8ad',c?'fill-opacity=".92"':dash)+(c?poly(`70,${t} 270,${t} 270,${t+7} 70,${t+7}`,'#1f7a41','#17603a'):'');
+  g+=`<text x="364" y="${y-44}" font-size="14" fill="#17252d">${level(n)}</text>`}
+ $('draw').innerHTML=`<svg viewBox="0 0 450 ${base+20}" role="img" aria-label="Building progress drawing">${g}<line x1="30" x2="380" y1="${base}" y2="${base}" stroke="#6b5b45" stroke-width="3"/></svg><small>Green: slab cast. Brick: walling started. Dark lines: columns up. Dashed: not yet ticked. The shape is a placeholder, not your building's plan.</small>`;
+ $('ticks').innerHTML='<h2>Tick what has been done</h2><table>'+[...Array(N).keys()].map(n=>`<tr><th>${level(n)}</th>${Object.entries(ITEMS).map(([k,l])=>`<td><label><input type="checkbox" data-l="${n}" data-i="${k}" ${has(n,k)?'checked':''}> ${l}</label></td>`).join('')}</tr>`).join('')+'</table><small>Ticking uses the report date chosen below as the date done.</small>'}
+const fail=e=>$('msg').textContent=e?e.message:'';
+async function all(q){let out=[];for(let i=0;;i+=1000){const{data,error}=await q().range(i,i+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
+async function load(){fail();site=$('site').value;sessionStorage.setItem('csmis_site',site);
+ $('nf').value=localStorage.getItem('floors_'+site)??4;
+ try{R=await all(()=>db.from('daily_reports').select('report_date,work_done').eq('site_id',site).order('report_date'));
+ U=await all(()=>db.from('daily_material_usage').select('qty_used,used_on,materials(name,unit)').eq('site_id',site).order('id'))}catch(e){return fail(e)}
+ const t=await db.from('floor_progress').select('*').eq('site_id',site);T=t.data||[];
+ if(t.error)fail({message:'Run 33_floor_progress.sql in Supabase to use the ticks.'});
+ if(!$('date').value)$('date').value=R.length?R.at(-1).report_date:iso(new Date());
+ draw();report()}
+$('ticks').onchange=async e=>{const c=e.target,row={site_id:site,level:+c.dataset.l,item:c.dataset.i};
+ const q=c.checked?db.from('floor_progress').upsert({...row,done_on:$('date').value},{onConflict:'site_id,level,item'}):db.from('floor_progress').delete().match(row);
+ const{data,error}=await q.select();
+ if(error||!data.length){await load();return fail(error||{message:'Not saved. Only a foreman, site manager or contractor can change ticks.'})}
+ load()};
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;report()});
+const step=n=>{const[a,z]=range();$('date').value=n<0?add(a,-1):add(z,1);report()};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('date').onchange=report;$('site').onchange=load;
+$('nf').onchange=()=>{localStorage.setItem('floors_'+site,$('nf').value);draw()};
+(async()=>{const{data:{session}}=await db.auth.getSession();
+ if(!session)return $('msg').innerHTML='<a href="index.html">Sign in to the app</a>, then open this page again.';
+ const{data,error}=await db.from('sites').select('id,name').order('name');if(error)return fail(error);
+ $('site').innerHTML=data.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
+ const pick=sessionStorage.getItem('csmis_site')||data.find(s=>/^r(u|o)th/i.test(s.name))?.id;if(data.some(s=>s.id===pick))$('site').value=pick;
+ if(data.length)load();else fail({message:'No site is linked to this login.'})})();
+</script></body></html>
