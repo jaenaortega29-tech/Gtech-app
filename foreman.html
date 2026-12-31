@@ -45,8 +45,25 @@
 </section>
 </main>
 <script src="js/config.js"></script><script src="js/auth.js"></script><script src="js/features.js"></script>
+<script defer src="js/nextphase.js"></script>
 <script>
-let P,MATS=[],SUPS=[],SITES=[];
+let P,MATS=[],SUPS=[],SITES=[],EDIT=null;
+const today=()=>new Date().toLocaleDateString('en-CA');
+async function loadReport(){
+ const site=$('site').value,date=$('date').value;
+ const {data:r}=await db.from('daily_reports').select('*').eq('site_id',site).eq('report_date',date).maybeSingle();
+ const had=EDIT;EDIT=null;$('msg1').textContent='';
+ if(had||r){['work','prog','cash','plan','photos'].forEach(i=>$(i).value='');$('uses').innerHTML='';$('workers').innerHTML=''}
+ if(r&&date===today()){
+  const [u,w]=await Promise.all([db.from('daily_material_usage').select('material_id,qty_used').eq('report_id',r.id),db.from('daily_labour').select('*').eq('report_id',r.id)]);
+  if(u.error||w.error){$('msg1').textContent='Could not load the saved report. Reload the page.';return}
+  EDIT=r.id;$('stage').value=r.stage;$('work').value=r.work_done;$('prog').value=r.progress_pct??'';$('cash').value=r.next_day_cash_needed||'';$('plan').value=r.next_day_plan||'';
+  u.data.forEach(x=>{addUse();const c=$('uses').lastChild.children;c[0].value=x.material_id;c[1].value=x.qty_used});
+  w.data.forEach(x=>{addWorker();const c=$('workers').lastChild.children;c[0].value=x.worker_name;c[1].value=x.role;c[2].value=x.daily_rate;c[3].value=x.amount_paid});
+  $('msg1').innerHTML='<span class="ok">Today\u2019s report is loaded. Change it and save again.</span>';
+ }else if(r)$('msg1').textContent='This day is closed, so its report cannot be edited.';
+ if(!$('uses').children.length)addUse();if(!$('workers').children.length)addWorker();sum();
+}
 const STAGES={building:['formwork','steel_fixing','casting','curing','painting','material_hoisting','other'],
  road_tarmac:['site_clearing','earthworks','drainage_culverts','subgrade_preparation','sub_base','base_course','priming','asphalt_tarmac_laying','kerbing_shoulders','road_marking_signs','other'],
  civil_works:['setting_out','excavation','blinding','formwork','steel_fixing','casting','backfilling','finishing','other'],
@@ -62,13 +79,13 @@ function tab(n){[1,2,3].forEach(i=>{$('p'+i).classList.toggle('hide',i!=n);$('t'
 
 (async()=>{
  P=await requireRole(['foreman','site_manager','contractor']);if(!P)return;await loadFeatures();
- $('date').value=new Date().toISOString().slice(0,10);$('actDate').value=new Date(Date.now()+86400000).toISOString().slice(0,10);
+ $('date').value=today();$('actDate').value=new Date(Date.now()+86400000).toISOString().slice(0,10);
  const {data:sites}=await cq('sites_active',()=>db.from('sites').select('id,name,project_type').eq('status','active').order('name'));SITES=sites||[];
  $('site').innerHTML=opts(sites||[],s=>s.name);if(P.site_id)$('site').value=P.site_id;{const q=new URLSearchParams(location.search).get('site');if(q)$('site').value=q}
- setStages();$('site').onchange=()=>{setStages();loadReceipts()};
+ setStages();$('site').onchange=()=>{setStages();loadReceipts();loadReport()};$('date').onchange=loadReport;
  const m=await cq('materials',()=>db.from('materials').select('*').order('category,name'));MATS=m.data||[];
  $('rmat').innerHTML=opts(MATS,x=>`${x.name} (${x.unit})`);
- await loadSuppliers();addUse();addWorker();if(new URLSearchParams(location.search).get('tab')=='received')tab(2);if(new URLSearchParams(location.search).get('tab')=='activities')tab(3);
+ await loadSuppliers();await loadReport();if(new URLSearchParams(location.search).get('tab')=='received')tab(2);if(new URLSearchParams(location.search).get('tab')=='activities')tab(3);
 })();
 async function saveActivity(){
  const title=$('actTitle').value.trim(),date=$('actDate').value,msg=$('actMsg');msg.textContent='';
@@ -96,7 +113,7 @@ function sum(){const w=[...document.querySelectorAll('.wk')];$('wc').textContent
 async function submitReport(){
  const msg=t=>$('msg1').textContent=t,site=$('site').value,files=$('photos').files;msg('');
  if(!$('work').value.trim())return msg('Describe the work done');
- const pl={site,foreman:P.id,date:$('date').value,stage:$('stage').value,work:$('work').value.trim(),prog:$('prog').value,cash:$('cash').value,plan:$('plan').value,
+ const pl={edit:EDIT,site,foreman:P.id,date:$('date').value,stage:$('stage').value,work:$('work').value.trim(),prog:$('prog').value,cash:$('cash').value,plan:$('plan').value,
   uses:[...document.querySelectorAll('.use')].filter(r=>+r.children[1].value>0).map(r=>({material_id:r.children[0].value,qty_used:+r.children[1].value})),
   wk:[...document.querySelectorAll('.wk')].filter(r=>r.children[0].value.trim()).map(r=>({worker_name:r.children[0].value.trim(),role:r.children[1].value.trim()||'worker',daily_rate:+r.children[2].value||0,amount_paid:+r.children[3].value||0})),
   files:[...files]};
@@ -105,7 +122,7 @@ async function submitReport(){
  if(feat('offline')&&!navigator.onLine)return keep();
  msg('Saving...');const e=await sendReport(pl);
  if(e){if(feat('offline')&&isNet(e))return keep();return msg(e.message)}
- await saveTasks();reset();loadTasks();$('msg1').innerHTML='<span class="ok">Report submitted. Well done.</span>'}
+ await saveTasks();await loadReport();loadTasks();$('msg1').innerHTML='<span class="ok">Report saved. You can still edit it today.</span>'}
 
 async function saveReceipt(){
  const q=+$('rqty').value;if(!q)return $('msg2').textContent='Enter the quantity';
