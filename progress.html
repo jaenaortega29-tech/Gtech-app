@@ -10,11 +10,17 @@ button.on{background:#17252d;color:#fff}svg{width:100%;height:auto;background:#f
 table{width:100%;border-collapse:collapse;background:#fff}td,th{border-bottom:1px solid #dde3e0;padding:5px 6px;text-align:left;vertical-align:top}
 p{margin:4px 0;white-space:pre-line}small,summary{color:#51636c}
 @media print{.bar,.ticks{display:none}body{background:#fff}}
+.pour{animation:pour 1.6s ease-in-out infinite alternate}@keyframes pour{to{opacity:.45}}@media(prefers-reduced-motion:reduce){.pour{animation:none}}.ticks{overflow-x:auto}
 </style></head><body><main>
 <h1>Site progress and reports</h1>
-<div class="bar"><select id="site" aria-label="Site"></select><label>Floors above ground <input id="nf" type="number" min="0" max="12" style="width:4em"></label><a href="app.html">Back to app</a></div>
+<div class="bar"><select id="site" aria-label="Site"></select><label>Floors <input id="nf" type="number" min="1" max="12" style="width:4em"></label><a href="app.html">Back to app</a></div>
 <div id="msg" role="status"></div>
-<div id="draw"></div><div class="ticks" id="ticks"></div>
+<div id="draw"></div><details><summary>Plan of one house (4 houses per floor, stairs at both ends)</summary>
+<svg viewBox="0 0 360 300" role="img" aria-label="Sketch plan of a two bedroom house" font-size="12" text-anchor="middle" fill="#17252d">
+<g fill="#fff" stroke="#17252d" stroke-width="2"><path d="M10 40h130v120H10zM140 40h50v60h-50zM140 100h50v60h-50zM190 40h160v120H190zM10 160h50v55H10zM60 160h50v55H60zM110 160h100v55H110zM210 160h140v90H210z"/><path fill="#dce9ef" d="M10 10h130v30H10zM210 250h140v35H210z"/></g>
+<text x="75" y="30">Kitchen balcony</text><text x="75" y="105">Kitchen</text><text x="165" y="74">Bath</text><text x="165" y="134">WC</text><text x="270" y="105">Sitting room</text><text x="35" y="192">Bath</text><text x="85" y="192">WC</text><text x="160" y="192">Bedroom 2</text><text x="280" y="209">Master bedroom</text><text x="280" y="272">Sitting room balcony</text></svg>
+<small>A sketch of which rooms each house has. Positions and sizes are not from your drawings.</small></details>
+<div class="ticks" id="ticks"></div>
 <div class="bar"><button data-m="day">Daily</button><button data-m="week">Weekly</button><button data-m="month">Monthly</button>
 <button id="prev">Earlier</button><input id="date" type="date" aria-label="Report date"><button id="next">Later</button><button onclick="print()">Print</button></div>
 <div id="rep"></div></main>
@@ -26,12 +32,12 @@ const iso=d=>d.toISOString().slice(0,10),day=s=>new Date(s+'T00:00:00Z'),add=(s,
 const nice=s=>day(s).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 // Week 1 starts Monday 1 Sep 2025, matching the site sheets (6 Oct = week 6, 3 Nov = week 10)
 const week=s=>Math.floor((day(s)-day('2025-09-01'))/6048e5)+1,weekName=s=>week(s)<1?'Mobilisation week':'Week '+week(s);
-const level=n=>n===0?'Foundation':n===1?'Ground floor':'Floor '+(n-1);
-const ITEMS={columns:'Columns up',walling:'Walling started',slab:'Slab cast'};
+const level=n=>n===0?'Foundation':'Floor '+n;
+const ITEMS={columns:'Columns up',walling:'Walling started',casting:'Casting slab',slab:'Slab cast'};
 const WORK=[['Excavation',/excavat|grading|hardcore|backfill/i],['Blinding',/blinding/i],['Steel fixing',/steel[ -]?fix|reinforc|\brings\b|binding wire|cut(ting)? (and|bars|lengths)/i],['Formwork',/formwork|plywood/i],['Concrete casting',/cast(ing|ed)?\b|concret/i],['Walling',/\bwall(ing|s)\b|stone wall/i],['Curing',/curing/i]];
 let R=[],U=[],T=[],mode='week',site;
 function levelOf(text,date){const m=text.match(/\b(ground|1st|2nd|3rd|4th|first|second|third|fourth)\s+(floor|slab)/i);
- if(m){const k={ground:1,'1st':2,first:2,'2nd':3,second:3,'3rd':4,third:4,'4th':5,fourth:5}[m[1].toLowerCase()];return level(k)}
+ if(m){const k={ground:1,'1st':1,first:1,'2nd':2,second:2,'3rd':3,third:3,'4th':4,fourth:4}[m[1].toLowerCase()];return level(Math.max(0,k-(m[2].toLowerCase()==='slab'?1:0)))}
  if(/foundation|\bbases?\b|blinding|backfill|excavat/i.test(text))return'Foundation';
  let n=0;while(T.some(t=>t.level===n&&t.item==='slab'&&t.done_on<=date))n++;return level(n)}
 function parts(r){const [notes,tally]=r.work_done.split(/TALLY AS WRITTEN[^:]*:/);
@@ -55,21 +61,35 @@ function report(){
  h+=P.map(p=>`<h3>${weekName(p.r.report_date)}, ${nice(p.r.report_date)}</h3><small>${esc(p.lvl)}${p.acts.length?': '+p.acts.join(', ').toLowerCase():''}</small><p>${esc(p.notes)}</p>${p.tally?`<details><summary>Stock tally from the site sheet</summary><p>${esc(p.tally.replace(/; /g,'\n'))}</p></details>`:''}`).join('');
  $('rep').innerHTML=h}
 function draw(){
- const N=+$('nf').value+2,H=56,base=60+N*H,has=(n,i)=>T.some(t=>t.level===n&&t.item===i);
- const poly=(p,f,s,x='')=>`<polygon points="${p}" fill="${f}" stroke="${s}" ${x}/>`;
- let g='';
- for(let n=0;n<N;n++){const y=base-n*H,t=y-H,dash='stroke-dasharray="4 4"';
-  if(has(n,'walling'))g+=poly(`70,${y} 270,${y} 270,${t} 70,${t}`,'#c57a50','#7d3f22')+poly(`270,${y} 350,${y-40} 350,${t-40} 270,${t}`,'#a5603c','#7d3f22')+[110,170,230].map(x=>`<rect x="${x-12}" y="${t+16}" width="24" height="22" fill="#dce9ef"/>`).join('');
-  for(const[x,o]of[[70,0],[170,0],[270,0],[350,40]])g+=`<line x1="${x}" y1="${y-o}" x2="${x}" y2="${t-o}" stroke="${has(n,'columns')?'#17252d':'#b7c1c5'}" stroke-width="${has(n,'columns')?5:1}" ${has(n,'columns')?'':dash}/>`;
-  const c=has(n,'slab');
-  g+=poly(`70,${t} 270,${t} 350,${t-40} 150,${t-40}`,c?'#2f9e55':'none',c?'#17603a':'#9aa8ad',c?'fill-opacity=".92"':dash)+(c?poly(`70,${t} 270,${t} 270,${t+7} 70,${t+7}`,'#1f7a41','#17603a'):'');
-  g+=`<text x="364" y="${y-44}" font-size="14" fill="#17252d">${level(n)}</text>`}
- $('draw').innerHTML=`<svg viewBox="0 0 450 ${base+20}" role="img" aria-label="Building progress drawing">${g}<line x1="30" x2="380" y1="${base}" y2="${base}" stroke="#6b5b45" stroke-width="3"/></svg><small>Green: slab cast. Brick: walling started. Dark lines: columns up. Dashed: not yet ticked. The shape is a placeholder, not your building's plan.</small>`;
- $('ticks').innerHTML='<h2>Tick what has been done</h2><table>'+[...Array(N).keys()].map(n=>`<tr><th>${level(n)}</th>${Object.entries(ITEMS).map(([k,l])=>`<td><label><input type="checkbox" data-l="${n}" data-i="${k}" ${has(n,k)?'checked':''}> ${l}</label></td>`).join('')}</tr>`).join('')+'</table><small>Ticking uses the report date chosen below as the date done.</small>'}
+ const F=+$('nf').value,H=78,S=12,X=24,W=312,B=6,bw=W/B,DX=54,DY=-28,ground=F*H+40+S+70;
+ const has=(n,i)=>T.some(t=>t.level===n&&t.item===i);
+ const poly=(p,f,s,x='')=>`<polygon points="${p}" fill="${f}" stroke="${s}" ${x}/>`,rect=(x,y,w,ht,f,x2='')=>`<rect x="${x}" y="${y}" width="${w}" height="${ht}" fill="${f}" ${x2}/>`;
+ const tick=(x,y)=>`<circle cx="${x}" cy="${y}" r="9" fill="#17603a"/><path d="M${x-4} ${y}l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.5"/>`;
+ let g='<defs><pattern id="stone" width="22" height="16" patternUnits="userSpaceOnUse"><rect width="22" height="16" fill="#8d8a84"/><path d="M0 .5H22M0 8.5H22M6 0V8M17 8V16" stroke="#5f5c57" fill="none"/></pattern></defs>';
+ let top=ground;
+ for(let n=0;n<=F;n++){
+  const ht=n?H-S:40,y=top,t=y-ht,sy=t-S,walls=n&&has(n,'walling'),cols=walls||has(n,'columns')||has(n,'slab')||has(n,'casting'),cast=has(n,'slab'),casting=!cast&&has(n,'casting');
+  if(walls){g+=rect(X,t,W,ht,'url(#stone)')+poly(`${X+W},${y} ${X+W+DX},${y+DY} ${X+W+DX},${t+DY} ${X+W},${t}`,'url(#stone)','#5f5c57');
+   for(let i=0;i<B;i++){const x=X+i*bw;if(i===0||i===B-1)g+=`<path d="M${x+8} ${y-4}h8v-12h8v-12h8v-12h8v-12h6" fill="none" stroke="#fff" stroke-width="3"/>`;
+   else g+=rect(x+8,t+14,14,26,'#2b3035')+rect(x+28,t+14,17,ht-14,'#2b3035')+`<path d="M${x+25} ${y-22}h23M${x+28} ${y-22}v22M${x+36} ${y-22}v22M${x+44} ${y-22}v22" stroke="#e4e8ea" stroke-width="1.5" fill="none"/>`}}
+  for(let i=0;i<=B;i++)g+=cols?rect(X+i*bw-3,t,6,ht,'#55595c'):`<line x1="${X+i*bw}" y1="${y}" x2="${X+i*bw}" y2="${t}" stroke="#aab4b8" stroke-dasharray="4 4"/>`;
+  if(casting)for(let i=0;i<B;i++)g+=`<path d="M${X+i*bw+9} ${y}L${X+i*bw+22} ${t}M${X+i*bw+40} ${y}L${X+i*bw+28} ${t}" stroke="#8a6231" stroke-width="3" fill="none"/>`;
+  const fill=cast?'#2f9e55':casting?'#f2a51a':'none',edge=cast?'#17603a':casting?'#a96d00':'#9aa8ad',dash=cast||casting?'':'stroke-dasharray="4 4"';
+  g+=`<g ${casting?'class="pour"':''}>`+rect(X-6,sy,W+12,S,fill,`stroke="${edge}" ${dash}`)+poly(`${X+W+6},${sy} ${X+W+DX},${sy+DY} ${X+W+DX},${sy+DY+S} ${X+W+6},${sy+S}`,fill,edge,dash);
+  if(n===F)g+=poly(`${X-6},${sy} ${X+W+6},${sy} ${X+W+DX},${sy+DY} ${X+DX-6},${sy+DY}`,fill,edge,dash+' fill-opacity=".85"');
+  g+='</g>';
+  g+=`<text x="${X+W+DX+28}" y="${sy+DY+11}" font-size="13" font-weight="600">Slab ${n+1}</text>`+(cast?tick(X+W+DX+14,sy+DY+6):'');
+  if(casting)g+=`<text x="${X+W+DX+8}" y="${sy+DY+25}" font-size="12" fill="#a96d00">Casting now</text>`;
+  g+=`<text x="${X+W+DX+28}" y="${t+ht/2+DY+10}" font-size="13">${level(n)}</text>`+(n&&walls&&cast?tick(X+W+DX+14,t+ht/2+DY+5):'');
+  top=sy}
+ ['Stairs','House 1','House 2','House 3','House 4','Stairs'].forEach((l,i)=>g+=`<text x="${X+i*bw+bw/2}" y="${ground+20}" font-size="11" text-anchor="middle">${l}</text>`);
+ $('draw').innerHTML=`<svg viewBox="0 0 490 ${ground+28}" role="img" aria-label="Live model of the building" fill="#17252d">${g}<rect x="6" y="${ground}" width="430" height="6" fill="#6b5b45"/></svg><small>Green with tick: slab cast. Amber: being cast. Stone: walls up. Dashed: not yet done. <span id="live"></span></small>`;
+ $('live').textContent='Checked '+new Date().toLocaleTimeString('en-GB');
+ $('ticks').innerHTML='<h2>Tick what has been done</h2><table>'+[...Array(F+1).keys()].map(n=>`<tr><th>${level(n)}</th>${Object.entries(ITEMS).map(([k,l])=>`<td><label><input type="checkbox" data-l="${n}" data-i="${k}" ${has(n,k)?'checked':''}> ${l}</label></td>`).join('')}</tr>`).join('')+'</table><small>Slab 1 is the slab under Floor 1. Ticking uses the report date chosen below as the date done.</small>'}
 const fail=e=>$('msg').textContent=e?e.message:'';
 async function all(q){let out=[];for(let i=0;;i+=1000){const{data,error}=await q().range(i,i+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
 async function load(){fail();site=$('site').value;sessionStorage.setItem('csmis_site',site);
- $('nf').value=localStorage.getItem('floors_'+site)??4;
+ $('nf').value=localStorage.getItem('storeys_'+site)??3;
  try{R=await all(()=>db.from('daily_reports').select('report_date,work_done').eq('site_id',site).order('report_date'));
  U=await all(()=>db.from('daily_material_usage').select('qty_used,used_on,materials(name,unit)').eq('site_id',site).order('id'))}catch(e){return fail(e)}
  const t=await db.from('floor_progress').select('*').eq('site_id',site);T=t.data||[];
@@ -84,7 +104,10 @@ $('ticks').onchange=async e=>{const c=e.target,row={site_id:site,level:+c.datase
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;report()});
 const step=n=>{const[a,z]=range();$('date').value=n<0?add(a,-1):add(z,1);report()};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('date').onchange=report;$('site').onchange=load;
-$('nf').onchange=()=>{localStorage.setItem('floors_'+site,$('nf').value);draw()};
+$('nf').onchange=()=>{localStorage.setItem('storeys_'+site,$('nf').value);draw()};
+// Picks up ticks made on other phones
+setInterval(async()=>{if(!site||document.hidden)return;const t=await db.from('floor_progress').select('*').eq('site_id',site);if(t.error)return;
+ if(JSON.stringify(t.data)!==JSON.stringify(T)){T=t.data;draw();report()}else if($('live'))$('live').textContent='Checked '+new Date().toLocaleTimeString('en-GB')},15000);
 (async()=>{const{data:{session}}=await db.auth.getSession();
  if(!session)return $('msg').innerHTML='<a href="index.html">Sign in to the app</a>, then open this page again.';
  const{data,error}=await db.from('sites').select('id,name').order('name');if(error)return fail(error);
