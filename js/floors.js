@@ -117,7 +117,7 @@ async function dashExtra(el) {
   });
   const names = Object.keys(floors).sort((a, b) => (+a.replace(/\D/g, '')) - (+b.replace(/\D/g, '')));
   const total = n => sum(floors[n], x => x.amount);
-  el.innerHTML = `<div class="box"><b>Materials used on floors: ${bq.error || us.error ? 'could not load' : KES(used)}</b>
+  el.innerHTML = `<button class="mini" onclick="siteIntro(true)">About this site</button><div class="box"><b>Materials used on floors: ${bq.error || us.error ? 'could not load' : KES(used)}</b>
       <p class="sub">Deliveries ticked in Materials, Floor works.</p>${ce.error ? '' : `<p>All spending in the cost ledger: <b>${KES(sum(ce.data, x => +x.amount))}</b></p>`}</div>
     <div class="box"><b>Labour by floor: ${KES(sum(names, total))}</b>
       ${names.map(n => `<details style="margin:10px 0"><summary>${n}: <b>${KES(total(n))}</b></summary>${floors[n].map(x => `<p>${x.done ? '✅ ' : ''}${esc(x.stage)}: ${esc(x.text || '')} <b>${KES(x.amount)}</b></p>`).join('')}</details>`).join('') || '<p class="sub">No labour lines yet. Add them in Materials, Floor works.</p>'}</div>
@@ -141,4 +141,29 @@ async function fittingsTab(el) {
     if (r.error) alert(r.error.message);
     fittingsTab(el);
   };
+}
+
+// Site description shown before entering a site. The contractor can edit it.
+async function siteIntro(always) {
+  if (!SITE || (!always && sessionStorage.getItem('intro_' + SITE))) return;
+  const { data, error } = await db.from('sites').select('name,about').eq('id', SITE).single();
+  const admin = P.role === 'contractor';
+  if (error || (!data.about && !admin)) return;
+  await new Promise(ok => {
+    const o = document.createElement('div');
+    o.style.cssText = 'position:fixed;inset:0;z-index:9999;overflow:auto;padding:56px 16px;background:var(--bg,#f4f5f7)';
+    o.innerHTML = `<div class="box"><h2>${esc(data.name)}</h2><p class="si" style="white-space:pre-line;line-height:1.6"></p><button class="go">Continue</button> ${admin ? '<button class="mini ed">Edit details</button>' : ''}</div>`;
+    const p = o.querySelector('.si'); p.textContent = data.about || 'No description yet.';
+    o.onclick = async e => {
+      if (e.target.classList.contains('go')) { sessionStorage.setItem('intro_' + SITE, '1'); o.remove(); ok(); }
+      if (e.target.classList.contains('ed')) {
+        const t = o.querySelector('textarea');
+        if (!t) { const n = document.createElement('textarea'); n.rows = 16; n.style.width = '100%'; n.value = data.about || ''; p.replaceWith(n); e.target.textContent = 'Save details'; return; }
+        const r = await db.from('sites').update({ about: t.value.trim() }).eq('id', SITE).select('id');
+        if (r.error || !r.data.length) return alert(r.error ? r.error.message : 'Not saved.');
+        data.about = t.value.trim(); p.textContent = data.about; t.replaceWith(p); e.target.textContent = 'Edit details';
+      }
+    };
+    document.body.appendChild(o);
+  });
 }

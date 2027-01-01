@@ -39,10 +39,11 @@ function tabsFor(m){const a=ACC[P.role];let l;if(a===A)l=TABS[m]||[];else{const 
  await loadFeatures();const {data}=await cq('sites',()=>db.from('sites').select('id,name,status,project_type').order('name'));const S=(data||[]).filter(s=>s.status!=='archived');
  const isC=P.role==='contractor';let lock=null;try{const [u,s]=(localStorage.getItem('csmis_lock')||'').split('|');if(u===P.id)lock=s}catch(_){}
  let pick=(!isC&&lock)||sessionStorage.getItem('csmis_site');if(!S.find(x=>x.id==pick))pick=null;
- if(!pick&&S.length)pick=await chooseSite(S);
+ if(!pick&&S.length)pick=S.length===1?S[0].id:await chooseSite(S);
  if(!isC&&pick){S.splice(0,S.length,...S.filter(x=>x.id==pick));try{localStorage.setItem('csmis_lock',P.id+'|'+pick)}catch(_){}$('site').disabled=true}
  $('site').innerHTML=S.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')||'<option value="">No site yet</option>';
  SITE=pick;if(SITE){$('site').value=SITE;sessionStorage.setItem('csmis_site',SITE)}
+ await siteIntro();
  {const b=document.getElementById('swb');if(b)b.style.display='none'}
  $('site').onchange=()=>{SITE=$('site').value;sessionStorage.setItem('csmis_site',SITE);if(CUR)show()};
  $('mods').innerHTML='<h6>Modules</h6>'+MODS.filter(m=>tabsFor(m.id).length).map(m=>`<div class="r" id="m_${m.id}" title="${esc(m.d)}" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b></div>`).join('');
