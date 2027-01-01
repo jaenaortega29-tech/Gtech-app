@@ -143,25 +143,57 @@ async function fittingsTab(el) {
   };
 }
 
-// Site description shown before entering a site. The contractor can edit it.
+// Site introduction shown before entering a site. The contractor can edit it.
+// Format: "LABEL: value" makes a row, an ALL CAPS line makes a heading, anything else is a paragraph.
+function introHTML(text) {
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    if (l.length < 40 && l === l.toUpperCase() && /[A-Z]/.test(l) && !l.includes(':'))
+      return `<h3 style="margin:22px 0 6px;font-size:12px;letter-spacing:2px;color:#0f766e;border-bottom:2px solid #0f766e;padding-bottom:6px">${esc(l)}</h3>`;
+    const r = l.match(/^([^:]{1,30}):\s*(.+)$/);
+    if (r) return `<div style="display:flex;gap:12px;padding:9px 0;border-bottom:1px solid rgba(128,128,128,.2)"><span style="flex:0 0 40%;opacity:.65;font-size:14px">${esc(r[1])}</span><span style="flex:1;font-weight:600">${esc(r[2])}</span></div>`;
+    return `<p style="line-height:1.7;margin:12px 0">${esc(l)}</p>`;
+  }).join('');
+}
+
 async function siteIntro(always) {
-  if (!SITE || (!always && sessionStorage.getItem('intro_' + SITE))) return;
+  if (!SITE) return;
+  const { data: auth } = await db.auth.getSession();
+  const login = auth.session?.user.last_sign_in_at || '1';   // show once per login
+  if (!always && sessionStorage.getItem('intro_' + SITE) === login) return;
   const { data, error } = await db.from('sites').select('name,about').eq('id', SITE).single();
   const admin = P.role === 'contractor';
   if (error || (!data.about && !admin)) return;
   await new Promise(ok => {
     const o = document.createElement('div');
-    o.style.cssText = 'position:fixed;inset:0;z-index:9999;overflow:auto;padding:56px 16px;background:var(--bg,#f4f5f7)';
-    o.innerHTML = `<div class="box"><h2>${esc(data.name)}</h2><p class="si" style="white-space:pre-line;line-height:1.6"></p><button class="go">Continue</button> ${admin ? '<button class="mini ed">Edit details</button>' : ''}</div>`;
-    const p = o.querySelector('.si'); p.textContent = data.about || 'No description yet.';
+    o.style.cssText = 'position:fixed;inset:0;z-index:9999;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 14px 32px;background:var(--bg,#f4f5f7)';
+    o.innerHTML = `<div class="box" style="max-width:640px;margin:0 auto;padding:0;overflow:hidden">
+      <div style="background:linear-gradient(135deg,#134e4a,#0f766e);color:#fff;padding:28px 20px;text-align:center">
+        <div style="font-size:11px;letter-spacing:3px;opacity:.8">PROJECT INTRODUCTION</div>
+        <h2 style="margin:10px 0 0;color:#fff;font-size:24px">${esc(data.name)}</h2>
+      </div>
+      <div style="padding:8px 20px 20px">
+        <div class="si"></div>
+        <div class="ef" hidden>
+          <p style="font-size:13px;opacity:.7">Rows: Label: value. Headings: ALL CAPS. Other lines become paragraphs.</p>
+          <textarea rows="18" style="width:100%;box-sizing:border-box"></textarea>
+        </div>
+        <button class="go" style="margin-top:18px">Continue</button>
+        ${admin ? '<button class="mini ed" style="margin-top:10px">Edit details</button> <button class="mini no" style="margin-top:10px" hidden>Cancel</button>' : ''}
+        <div style="text-align:center;font-size:12px;opacity:.6;margin-top:22px">&copy; ${new Date().getFullYear()} Built by Josphat Mbugua Kagiri. All rights reserved.</div>
+      </div></div>`;
+    const q = c => o.querySelector(c), t = q('textarea');
+    const show = () => { q('.si').innerHTML = introHTML(data.about || 'No description yet.'); };
+    const editing = on => { q('.ef').hidden = !on; q('.si').hidden = on; q('.go').hidden = on; q('.no').hidden = !on; q('.ed').textContent = on ? 'Save details' : 'Edit details'; };
+    show();
     o.onclick = async e => {
-      if (e.target.classList.contains('go')) { sessionStorage.setItem('intro_' + SITE, '1'); o.remove(); ok(); }
-      if (e.target.classList.contains('ed')) {
-        const t = o.querySelector('textarea');
-        if (!t) { const n = document.createElement('textarea'); n.rows = 16; n.style.width = '100%'; n.value = data.about || ''; p.replaceWith(n); e.target.textContent = 'Save details'; return; }
+      const c = e.target.classList;
+      if (c.contains('go')) { sessionStorage.setItem('intro_' + SITE, login); o.remove(); ok(); }
+      if (c.contains('no')) editing(false);
+      if (c.contains('ed')) {
+        if (q('.ef').hidden) { t.value = data.about || ''; editing(true); return; }
         const r = await db.from('sites').update({ about: t.value.trim() }).eq('id', SITE).select('id');
         if (r.error || !r.data.length) return alert(r.error ? r.error.message : 'Not saved.');
-        data.about = t.value.trim(); p.textContent = data.about; t.replaceWith(p); e.target.textContent = 'Edit details';
+        data.about = t.value.trim(); show(); editing(false);
       }
     };
     document.body.appendChild(o);
