@@ -101,14 +101,21 @@ async function floorTab(el) {
 async function dashExtra(el) {
   if (!SITE || !['contractor', 'qs'].includes(P.role)) return;
   const q = (t, c) => db.from(t).select(c).eq('site_id', SITE);
-  const [us, co, bq, dn, ce] = await Promise.all([
+  const [us, co, bq, dn, ce, sm] = await Promise.all([
     q('daily_material_usage', 'receipt_id,qty_used').not('receipt_id', 'is', null),
     q('v_receipt_costs', 'id,qty,total_cost'),
     q('boq_items', 'kind,section,description,qty,rate').eq('kind', 'labour'),
     q('floor_stage_done', 'section'),
-    q('cost_entries', 'amount').limit(5000)]);
+    q('cost_entries', 'amount,supplier,section,description').limit(5000),
+    q('stage_materials', 'stage,item,qty,amount,supplier,bought_on').order('bought_on')]);
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
-  const used = sum(us.data || [], u => { const c = (co.data || []).find(x => x.id === u.receipt_id); return c && c.total_cost != null ? c.total_cost * u.qty_used / c.qty : 0; });
+  // Materials = the whole cost ledger, less any line that mentions labour.
+  const ledger = sum(ce.data || [], x => +x.amount);
+  const used = sum((ce.data || []).filter(x => !/\blabou?r\b/i.test(`${x.supplier} ${x.section} ${x.description}`)), x => +x.amount);
+  const S = sm.data || [], placed = sum(S, x => +x.amount);
+  const order = ['Foundation', 'Ground floor', 'Floor 1', 'Floor 2', 'Floor 3', 'Floor 4', 'Floor 5', 'Floor 6'];
+  const stages = [...new Set([...order, ...S.map(x => x.stage)])].filter(n => S.some(x => x.stage === n));
+  const byStage = stages.map(n => { const r = S.filter(x => x.stage === n); return `<details style="margin:10px 0"><summary>${esc(n)}: <b>${KES(sum(r, x => +x.amount))}</b></summary>${r.map(x => `<p>${esc(x.item)}${x.qty ? ' · ' + esc(x.qty) : ''} <b>${KES(+x.amount)}</b><br><small>${esc([x.supplier, x.bought_on].filter(Boolean).join(' · '))}</small></p>`).join('')}</details>`; }).join('');
   const done = new Set((dn.data || []).map(d => d.section)), floors = {};
   (bq.data || []).forEach(b => {
     const [floor, ...stage] = String(b.section || '').split(' - ');
@@ -117,8 +124,9 @@ async function dashExtra(el) {
   });
   const names = Object.keys(floors).sort((a, b) => (+a.replace(/\D/g, '')) - (+b.replace(/\D/g, '')));
   const total = n => sum(floors[n], x => x.amount);
-  el.innerHTML = `<button class="mini" onclick="siteIntro(true)">About this site</button><div class="box"><b>Materials used on floors: ${bq.error || us.error ? 'could not load' : KES(used)}</b>
-      <p class="sub">Deliveries ticked in Materials, Floor works.</p>${ce.error ? '' : `<p>All spending in the cost ledger: <b>${KES(sum(ce.data, x => +x.amount))}</b></p>`}</div>
+  el.innerHTML = `<button class="mini" onclick="siteIntro(true)">About this site</button><div class="box"><b>Materials used on floors: ${ce.error ? 'could not load' : KES(used)}</b>
+      <p class="sub">Taken from the cost ledger, excluding labour.</p>${ce.error ? '' : `<p>All spending in the cost ledger: <b>${KES(ledger)}</b></p>`}
+      ${sm.error || ce.error ? '' : `<p>Assigned to a stage: <b>${KES(placed)}</b><br>Not yet assigned: <b>${KES(used - placed)}</b></p>${byStage}`}</div>
     <div class="box"><b>Labour by floor: ${KES(sum(names, total))}</b>
       ${names.map(n => `<details style="margin:10px 0"><summary>${n}: <b>${KES(total(n))}</b></summary>${floors[n].map(x => `<p>${x.done ? '✅ ' : ''}${esc(x.stage)}: ${esc(x.text || '')} <b>${KES(x.amount)}</b></p>`).join('')}</details>`).join('') || '<p class="sub">No labour lines yet. Add them in Materials, Floor works.</p>'}</div>
     <div></div>`;
