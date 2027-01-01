@@ -53,7 +53,7 @@
 
   // ---------- 1. search ----------
   const pal = document.createElement('div'); pal.id = 'pal';
-  pal.innerHTML = '<div class="pb"><input id="pq" placeholder="Where do you want to go? e.g. invoice, daily report, risk" autocomplete="off"><div class="pl" id="pl"></div><small>Up / Down to choose, Enter to open, Esc to close. Shortcut: Ctrl+K</small></div>';
+  pal.innerHTML = '<div class="pb"><input id="pq" placeholder="Search anything: cement, invoice, report, name" autocomplete="off"><div class="pl" id="pl"></div><small>Up / Down to choose, Enter to open, Esc to close. Shortcut: Ctrl+K</small></div>';
   document.body.appendChild(pal);
   let pItems = [], pSel = 0;
   const allItems = () => {
@@ -64,17 +64,38 @@
     o.push({ l: '🔑 Change password', k: 'change password', go: () => changePassword() }, { l: '🚪 Log out', k: 'log out logout sign out', go: () => logout() });
     return o;
   };
+  // records that match what was typed (the database only returns what this person may see)
+  let found = [], foundFor = '', findT;
+  const findRecords = () => { clearTimeout(findT); const text = $('pq').value.trim(); findT = setTimeout(async () => {
+    const w = text.replace(/[%_,()*\\"]/g, ' ').trim(); if (w.length < 2) { found = []; foundFor = text; return drawPal(); }
+    const like = `%${w}%`, go = (m, t) => () => { openMod(m); const i = tabsFor(m).findIndex(x => x.id === t); if (i > 0) showTab(i); };
+    const q = (table, cols, fields, bySite) => { let x = db.from(table).select(cols).or(fields.map(f => `${f}.ilike."${like}"`).join(',')); if (bySite && SITE) x = x.eq('site_id', SITE); return x.limit(5).then(r => r.data || [], () => []); };
+    const [ph, rp, inv, boq, mat, sup, ppl] = await Promise.all([
+      q('site_activities', 'title,planned_date', ['title', 'description'], true), q('daily_reports', 'report_date,work_done', ['work_done'], true),
+      q('invoices', 'invoice_no,description,amount,status', ['invoice_no', 'description'], true), q('boq_items', 'section,description,amount', ['section', 'description'], true),
+      q('materials', 'name,unit', ['name']), q('suppliers', 'name', ['name']), q('profiles', 'full_name,role', ['full_name'])]);
+    if ($('pq').value.trim() !== text) return;
+    const out = [], add = (m, t, l) => { if (tabsFor(m).some(x => x.id === t)) out.push({ l, go: go(m, t) }); };
+    ph.forEach(r => add('overview', 'o', `📌 Phase: ${r.title} (${r.planned_date})`));
+    rp.forEach(r => add('progress', 'feed', `📝 Report ${r.report_date}: ${String(r.work_done).slice(0, 60)}`));
+    inv.forEach(r => add('money', 'inv', `🧾 Invoice ${r.invoice_no || ''}: ${KES(r.amount)} (${r.status})`));
+    boq.forEach(r => add('money', 'boq', `📐 BOQ ${r.section}: ${r.description}, ${KES(r.amount)}`));
+    mat.forEach(r => add('materials', 'st', `🧱 Material: ${r.name} (${r.unit || ''})`));
+    sup.forEach(r => add('materials', 'su', `🏪 Supplier: ${r.name}`));
+    ppl.forEach(r => add('overview', 'o', `👤 ${r.full_name} (${String(r.role).replace(/_/g, ' ')})`));
+    found = out; foundFor = text; drawPal();
+  }, 300); };
   const drawPal = () => {
     const q = $('pq').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    pItems = allItems().filter(i => q.every(w => i.k.includes(w))).slice(0, 12); pSel = Math.min(pSel, Math.max(0, pItems.length - 1));
+    pItems = allItems().filter(i => q.every(w => i.k.includes(w))).slice(0, q.length ? 6 : 12).concat(foundFor === $('pq').value.trim() ? found : []); pSel = Math.min(pSel, Math.max(0, pItems.length - 1));
     $('pl').innerHTML = pItems.map((i, n) => `<div class="pi ${n === pSel ? 'on' : ''}" data-n="${n}">${esc(i.l)}</div>`).join('') || '<small>Nothing matches. Try another word.</small>';
   };
-  const openPal = () => { if (!roleOf()) return; pal.classList.add('on'); $('pq').value = ''; pSel = 0; drawPal(); setTimeout(() => $('pq').focus(), 30); };
+  const openPal = () => { if (!roleOf()) return; pal.classList.add('on'); $('pq').value = ''; found = []; foundFor = ''; pSel = 0; drawPal(); setTimeout(() => $('pq').focus(), 30); };
   window.openPal = openPal;
   const closePal = () => pal.classList.remove('on');
   const pick = n => { const i = pItems[n]; if (i) { closePal(); i.go(); } };
   pal.addEventListener('click', e => { if (e.target === pal) closePal(); const r = e.target.closest('.pi'); if (r) pick(+r.dataset.n); });
-  $('pq').addEventListener('input', () => { pSel = 0; drawPal(); });
+  $('pq').addEventListener('input', () => { pSel = 0; drawPal(); findRecords(); });
   $('pq').addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { pSel = Math.min(pItems.length - 1, pSel + 1); drawPal(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { pSel = Math.max(0, pSel - 1); drawPal(); e.preventDefault(); }
