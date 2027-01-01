@@ -54,7 +54,7 @@ function home(){openMod('home')}
 async function homeTab(el){const ms=MODS.filter(m=>m.id!=='home'&&tabsFor(m.id).length);
  el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div>`}
 function showTab(i){TI=i;document.querySelectorAll('#tabs button').forEach((b,j)=>b.classList.toggle('on',j==i));show()}
-async function show(){const t=tabsFor(CUR)[TI];if(!t)return;const el=document.createElement('div');el._proj='';$('tab').replaceChildren(el);
+async function show(){const t=tabsFor(CUR)[TI];if(!t)return;track();const el=document.createElement('div');el._proj='';$('tab').replaceChildren(el);
  if(!SITE&&!t.noSite){el.innerHTML='<div class="box">No site selected. '+(P.role==='contractor'?'Create one in More, then Projects.':'You are not on any project yet. Ask the contractor to add you in More, Site team.')+'</div>';return}
  if(t.e){el.innerHTML=`<iframe src="${t.e}${t.e.includes('?')?'&':'?'}embed=1${t.noSite?'':'&site='+SITE}"></iframe>`;return}
  el.innerHTML='<div class="box">Loading...</div>';try{t.f?await t.f(el):await crud(el,CFG[t.c])}catch(e){el.innerHTML='<div class="box err">'+esc(e.message)+'</div>'}}
@@ -185,3 +185,12 @@ async function billsClient(el){const {data,error}=await db.from('site_bills').se
   const {error}=await db.rpc('submit_bill_payment',{p_bill:$('bb').value,p_method:$('bm').value,p_ref:$('br').value||null,p_proof:path});
   if(error)return $('berr').textContent=error.message;billsClient(el)};
  el.onclick=async e=>{const o=e.target.dataset.open;if(o){e.preventDefault();const s=await db.storage.from('site-docs').createSignedUrl(o,3600);if(s.error)alert(s.error.message);else window.open(s.data.signedUrl,'_blank')}}}
+
+// Back button: remembers each module and tab, so it (and the phone's back swipe) returns to the previous screen
+history.replaceState(null,'');
+const backB=document.createElement('button');backB.className='mini';backB.textContent='← Back';backB.disabled=true;backB.style.marginBottom='10px';backB.onclick=()=>history.back();$('content').prepend(backB);
+let trackT;
+function track(){clearTimeout(trackT);trackT=setTimeout(()=>{const s=history.state;
+ if(!s)history.replaceState({m:CUR,t:TI,n:0},'');else if(s.m!==CUR||s.t!==TI)history.pushState({m:CUR,t:TI,n:s.n+1},'');
+ backB.disabled=!history.state.n},0)}
+addEventListener('popstate',e=>{const s=e.state;if(!s)return;openMod(s.m);if(s.t)showTab(s.t)});
