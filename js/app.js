@@ -6,11 +6,12 @@ const sum=(a,k)=>(a||[]).reduce((x,r)=>x+Number(r[k]||0),0),iso=d=>d.toISOString
 const monday=()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));return iso(d)};
 const kp=a=>`<div class="kpi">${a.map(([l,v])=>`<div>${l}<b>${v}</b></div>`).join('')}</div>`;
 const nm=s=>(s||'other').replace(/_/g,' ');
-const MODS=[{id:'home',n:'Dashboard',ic:'🏠',d:'Overview and shortcuts to every module'},{id:'all',n:'All projects',ic:'🏗️',d:'Every project at a glance'},{id:'progress',n:'Progress',ic:'📈',d:'Start date, stages, daily reports, photos'},{id:'reminders',n:'Reminders & Activities',ic:'🔔',d:'Upcoming site work, completion checks and foreman assignments'},{id:'materials',n:'Materials',ic:'🧱',d:'Received, used, stock, cost'},
+const MODS=[{id:'home',n:'Dashboard',ic:'🏠',d:'Overview and shortcuts to every module'},{id:'overview',n:'Site overview',ic:'📊',d:'Today, next phases, profiles and photos'},{id:'all',n:'All projects',ic:'🏗️',d:'Every project at a glance'},{id:'progress',n:'Progress',ic:'📈',d:'Start date, stages, daily reports, photos'},{id:'reminders',n:'Reminders & Activities',ic:'🔔',d:'Upcoming site work, completion checks and foreman assignments'},{id:'materials',n:'Materials',ic:'🧱',d:'Received, used, stock, cost'},
  {id:'labour',n:'Labour',ic:'👷',d:'Workers, attendance, labour BOQ, pay'},{id:'purchasing',n:'Purchasing',ic:'🛒',d:'Requisitions, supplier quotes, purchase orders, delivery'},{id:'money',n:'Money',ic:'💰',d:'BOQ, M-Pesa, ledger, invoices, payments, bills'},
  {id:'approvals',n:'Approvals',ic:'✅',d:'Requests, cash, bulk approve, charts'},{id:'reports',n:'Reports',ic:'📑',d:'Weekly, monthly, financial, BOQ statements'},{id:'org',n:'Team chart',ic:'🧑‍💼',d:'Foremen, engineers, architects, QS, assignments'},
  {id:'messages',n:'Messages',ic:'💬',d:'Site chat, private chats, requests'},{id:'notif',n:'Notifications',ic:'🔔',d:'Alerts and approvals'},{id:'more',n:'More',ic:'🗂️',d:'Documents, equipment, safety, projects, admin'}];
 const TABS={
+ overview:[{id:'o',l:'Site overview',f:async el=>{el.innerHTML=''}}],
  reminders:[{id:'list',l:'Reminders & Activities',e:'contractor.html?tab=reminders'}],
  home:[{id:'home',l:'Dashboard',f:homeTab,noSite:1}],
  all:[{id:'ov',l:'All projects',f:portfolioTab,noSite:1}],
@@ -30,7 +31,7 @@ const A='*',ACC={contractor:A,
  qs:{purchasing:['rq','po','sup'],approvals:A,progress:['ov','cal','board','bview','feed','dash','gantt','sched','plan','look','eot','scurve'],materials:['ov','fc2','as','fw','qf','rec','tally','st','pr'],labour:['ov','log','rev','boq','pay'],money:['ov','as','sl','boq','ms','sm','bt','pm','led','stmt','co','cert','invl','inv','cp','bills','mpesa','fc'],reports:['rc','dreview','wkc','rect','req'],messages:A,more:['docs','subs','subpay']},
  foreman:{reminders:A,purchasing:['rq','po'],approvals:A,progress:['cal','dr','board','bview','sched','plan','look','eot','scurve'],materials:['as','fw','rc','qf','bulk','rec','tally','st'],labour:['att'],money:['bills','cash'],reports:['dreview','rect','req','guard'],messages:A,more:['equip','safety','issues']},
  client:{purchasing:['rq'],progress:['ov','cal','gantt','sched','eot','scurve'],money:['ov','co','cert','invl','inv','cp','bills'],reports:['cwk','rect','req'],messages:A,more:['docs']}};
-Object.values(ACC).forEach(r=>{if(r!==A){r.notif=A;r.home=A}});
+Object.values(ACC).forEach(r=>{if(r!==A){r.notif=A;r.home=A;r.overview=A}});
 const MGMT=['contractor','site_manager','qs'],FIN=['contractor','qs'],BILLM=['contractor','site_manager'],OPS=r=>r!=='client';
 function tabsFor(m){const a=ACC[P.role];let l;if(a===A)l=TABS[m]||[];else{const x=a&&a[m];if(!x)return[];l=x===A?TABS[m]:TABS[m].filter(t=>x.includes(t.id))}l=l.filter(t=>!t.feat||feat(t.feat));if(m==='progress'&&P.role==='foreman')l=[...l].sort((a,b)=>(b.id==='dr')-(a.id==='dr'));if(m==='reminders'&&P.role==='foreman')l=l.map(t=>({...t,e:'foreman.html?tab=activities'}));return l}
 
@@ -38,22 +39,20 @@ function tabsFor(m){const a=ACC[P.role];let l;if(a===A)l=TABS[m]||[];else{const 
  await loadFeatures();const {data}=await cq('sites',()=>db.from('sites').select('id,name,status,project_type').order('name'));const S=(data||[]).filter(s=>s.status!=='archived');
  const isC=P.role==='contractor';let lock=null;try{const [u,s]=(localStorage.getItem('csmis_lock')||'').split('|');if(u===P.id)lock=s}catch(_){}
  let pick=(!isC&&lock)||sessionStorage.getItem('csmis_site');if(!S.find(x=>x.id==pick))pick=null;
- if(!isC&&!pick&&S.length)pick=S.length===1?S[0].id:await chooseSite(S);
- if(isC&&!pick&&S[0])pick=S[0].id;
+ if(!pick&&S.length)pick=await chooseSite(S);
  if(!isC&&pick){S.splice(0,S.length,...S.filter(x=>x.id==pick));try{localStorage.setItem('csmis_lock',P.id+'|'+pick)}catch(_){}$('site').disabled=true}
  $('site').innerHTML=S.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')||'<option value="">No site yet</option>';
  SITE=pick;if(SITE){$('site').value=SITE;sessionStorage.setItem('csmis_site',SITE)}
  {const b=document.getElementById('swb');if(b)b.style.display='none'}
  $('site').onchange=()=>{SITE=$('site').value;sessionStorage.setItem('csmis_site',SITE);if(CUR)show()};
  $('mods').innerHTML='<h6>Modules</h6>'+MODS.filter(m=>tabsFor(m.id).length).map(m=>`<div class="r" id="m_${m.id}" title="${esc(m.d)}" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b></div>`).join('');
- openMod(P.role==='contractor'&&MODS.some(m=>m.id==='gsites')?'gsites':'home');refreshBadge(true)})();
+ openMod('home');refreshBadge(true)})();
 
-function openMod(id){CUR=id;document.body.classList.remove('menu');MODS.forEach(m=>{const e=$('m_'+m.id);if(e)e.classList.toggle('on',m.id==id)});
+function openMod(id){CUR=id;document.body.classList.toggle('ov',id==='overview');document.body.classList.remove('menu');MODS.forEach(m=>{const e=$('m_'+m.id);if(e)e.classList.toggle('on',m.id==id)});
  const t=tabsFor(id);$('tabs').innerHTML=t.length>1?t.map((x,i)=>`<button id="tb${i}" onclick="showTab(${i})">${x.l}</button>`).join(''):'';showTab(0)}
 function home(){openMod('home')}
 async function homeTab(el){const ms=MODS.filter(m=>m.id!=='home'&&tabsFor(m.id).length);
- el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div><div id="homebody"></div>`;
- const b=$('homebody');if(P.role==='contractor')await contractorDashTab(b);else if(SITE)await progOv2(b);else b.innerHTML='<div class="box">You are not on any project yet. Ask the contractor to add you in More, Site team.</div>'}
+ el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div>`}
 function showTab(i){TI=i;document.querySelectorAll('#tabs button').forEach((b,j)=>b.classList.toggle('on',j==i));show()}
 async function show(){const t=tabsFor(CUR)[TI];if(!t)return;const el=document.createElement('div');el._proj='';$('tab').replaceChildren(el);
  if(!SITE&&!t.noSite){el.innerHTML='<div class="box">No site selected. '+(P.role==='contractor'?'Create one in More, then Projects.':'You are not on any project yet. Ask the contractor to add you in More, Site team.')+'</div>';return}
