@@ -114,8 +114,9 @@ function bvRead(state, text) {
 }
 async function buildingTab(el) {
   const here = () => CUR + '|' + TI, start = here();
-  const [s, r] = await Promise.all([db.from('sites').select('name').eq('id', SITE).single(),
-    db.from('daily_reports').select('work_done').eq('site_id', SITE).order('report_date')]);
+  const [s, r, hf] = await Promise.all([db.from('sites').select('name').eq('id', SITE).single(),
+    db.from('daily_reports').select('work_done').eq('site_id', SITE).order('report_date'),
+    db.from('house_fittings').select('floor,house,kind').eq('site_id', SITE)]);
   if (here() !== start) return;
   if (r.error) return el.innerHTML = `<div class="box err">${esc(r.error.message)}</div>`;
   const st = {};
@@ -123,6 +124,8 @@ async function buildingTab(el) {
   r.data.forEach(x => bvRead(st, x.work_done));
   const col = k => ({ done: '#16a34a', going: '#f59e0b' }[st[k]] || '#e5e7eb');
   const box = (x, y, w, h, k) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col(k)}" stroke="#374151"><title>${k}: ${st[k] || 'not reported'}</title></rect>`;
+  const dot = (x, y, f, u, kind, letter) => { const ok = (hf.data || []).some(h => h.floor === f && h.house === 'ABCD'[u] && h.kind === kind);
+    return `<circle cx="${x}" cy="${y}" r="6" fill="${ok ? '#16a34a' : '#fff'}" stroke="#374151"><title>Floor ${f} house ${'ABCD'[u]} ${kind}: ${ok ? 'done' : 'not ticked'}</title></circle><text x="${x}" y="${y + 3}" font-size="8" text-anchor="middle" fill="${ok ? '#fff' : '#374151'}">${letter}</text>`; };
   let svg = '';
   for (let f = 6; f >= 0; f--) {
     const y = (6 - f) * 56 + 4;
@@ -132,9 +135,10 @@ async function buildingTab(el) {
       if (f) svg += box(x + 8, y, 64, 44, f + 'walls') + box(x + 14, y + 8, 22, 28, f + 'plaster') + box(x + 44, y + 8, 22, 18, f + 'finishes');
       else svg += `<text x="${x + 32}" y="${y + 28}" font-size="16" text-anchor="middle">🚗</text>`;
       svg += box(x, y, 8, 44, f + 'columns');
+      if (f) svg += dot(x + 48, y + 35, f, u, 'electrical', 'E') + dot(x + 63, y + 35, f, u, 'plumbing', 'P');
     }
     svg += box(340, y, 8, 44, f + 'columns') + box(28, y + 44, 320, 10, f + 'slab');
   }
   el.innerHTML = `<div class="box"><h3>${esc(s.data?.name || 'Building')}</h3><svg viewBox="0 0 350 400" style="width:100%;max-width:520px">${svg}</svg>
-    <p>🟩 done · 🟧 ongoing · ⬜ not reported</p><p class="sub">Large panel: walls. Tall inner box: plaster. Small box: finishes. Posts: columns. Bar under each floor: that floor's slab.</p></div>`;
+    <p>🟩 done · 🟧 ongoing · ⬜ not reported</p><p>Circles: E electrical, P plumbing. Green means ticked in House fittings. Houses A to D run left to right.</p><p class="sub">Large panel: walls. Tall inner box: plaster. Small box: finishes. Posts: columns. Bar under each floor: that floor's slab.</p></div>`;
 }
