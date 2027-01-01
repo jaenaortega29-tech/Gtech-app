@@ -124,3 +124,21 @@ async function dashExtra(el) {
     <div></div>`;
   await buildingTab(el.lastElementChild);
 }
+
+// House fittings: electrical and plumbing are ticked separately for each house on each floor.
+async function fittingsTab(el) {
+  const { data, error } = await db.from('house_fittings').select('floor,house,kind,done_on').eq('site_id', SITE);
+  if (error) { el.innerHTML = `<div class="box err">Run the house fittings SQL in Supabase first. (${esc(error.message)})</div>`; return; }
+  const edit = OPS(P.role), kinds = [['electrical', 'Electrical'], ['plumbing', 'Plumbing']], houses = ['A', 'B', 'C', 'D'];
+  const find = (f, h, k) => data.find(x => x.floor === f && x.house === h && x.kind === k);
+  const count = k => data.filter(x => x.kind === k).length;
+  el.innerHTML = `<div class="box"><b>House fittings</b><p>Electrical: <b>${count('electrical')}</b> of 24 houses · Plumbing: <b>${count('plumbing')}</b> of 24</p>
+    <p class="sub">Staircase 1 serves houses A and B; staircase 2 serves C and D.</p></div>` + [1, 2, 3, 4, 5, 6].map(f => `<div class="box"><b>Floor ${f}</b>${houses.map(h => `<div style="display:flex;gap:14px;margin:10px 0;flex-wrap:wrap"><b>House ${h}</b>${kinds.map(([k, n]) => { const x = find(f, h, k); return `<label><input type="checkbox" style="width:auto" data-f="${f}" data-h="${h}" data-k="${k}" ${x ? 'checked' : ''} ${edit ? '' : 'disabled'}> ${n}${x && x.done_on ? ` <small>${x.done_on}</small>` : ''}</label>`; }).join('')}</div>`).join('')}</div>`).join('');
+  el.onchange = async e => {
+    const t = e.target, d = t.dataset; if (!d.k) return; t.disabled = true;
+    const row = { site_id: SITE, floor: +d.f, house: d.h, kind: d.k };
+    const r = t.checked ? await db.from('house_fittings').upsert({ ...row, done_on: new Date().toLocaleDateString('en-CA') }) : await db.from('house_fittings').delete().match(row);
+    if (r.error) alert(r.error.message);
+    fittingsTab(el);
+  };
+}
