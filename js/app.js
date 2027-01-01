@@ -52,7 +52,7 @@ function openMod(id){CUR=id;document.body.classList.toggle('ov',id==='overview')
  const t=tabsFor(id);$('tabs').innerHTML=t.length>1?t.map((x,i)=>`<button id="tb${i}" onclick="showTab(${i})">${x.l}</button>`).join(''):'';showTab(0)}
 function home(){openMod('home')}
 async function homeTab(el){const ms=MODS.filter(m=>m.id!=='home'&&tabsFor(m.id).length);
- el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div>`}
+ el.innerHTML=`<div class="tiles">${ms.map(m=>`<div class="tile" onclick="openMod('${m.id}')"><span class="ic">${m.ic}</span><b>${m.n}</b><small>${esc(m.d)}</small></div>`).join('')}</div>`;const d=document.createElement('div');el.prepend(d);dashExtra(d)}
 function showTab(i){TI=i;document.querySelectorAll('#tabs button').forEach((b,j)=>b.classList.toggle('on',j==i));show()}
 async function show(){const t=tabsFor(CUR)[TI];if(!t)return;track();const el=document.createElement('div');el._proj='';$('tab').replaceChildren(el);
  if(!SITE&&!t.noSite){el.innerHTML='<div class="box">No site selected. '+(P.role==='contractor'?'Create one in More, then Projects.':'You are not on any project yet. Ask the contractor to add you in More, Site team.')+'</div>';return}

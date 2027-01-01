@@ -96,3 +96,31 @@ async function floorTab(el) {
     fwOpen = box.dataset.s; floorTab(el);
   };
 }
+
+// Dashboard: materials cost, labour per floor (from the floor BOQ lines) and the building diagram.
+async function dashExtra(el) {
+  if (!SITE || !['contractor', 'qs'].includes(P.role)) return;
+  const q = (t, c) => db.from(t).select(c).eq('site_id', SITE);
+  const [us, co, bq, dn, ce] = await Promise.all([
+    q('daily_material_usage', 'receipt_id,qty_used').not('receipt_id', 'is', null),
+    q('v_receipt_costs', 'id,qty,total_cost'),
+    q('boq_items', 'kind,section,description,qty,rate').eq('kind', 'labour'),
+    q('floor_stage_done', 'section'),
+    q('cost_entries', 'amount').limit(5000)]);
+  const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
+  const used = sum(us.data || [], u => { const c = (co.data || []).find(x => x.id === u.receipt_id); return c && c.total_cost != null ? c.total_cost * u.qty_used / c.qty : 0; });
+  const done = new Set((dn.data || []).map(d => d.section)), floors = {};
+  (bq.data || []).forEach(b => {
+    const [floor, ...stage] = String(b.section || '').split(' - ');
+    if (!/^(Ground floor|Floor \d+)$/.test(floor)) return;
+    (floors[floor] = floors[floor] || []).push({ stage: stage.join(' - '), text: b.description, amount: b.qty * b.rate, done: done.has(b.section) });
+  });
+  const names = Object.keys(floors).sort((a, b) => (+a.replace(/\D/g, '')) - (+b.replace(/\D/g, '')));
+  const total = n => sum(floors[n], x => x.amount);
+  el.innerHTML = `<div class="box"><b>Materials used on floors: ${bq.error || us.error ? 'could not load' : KES(used)}</b>
+      <p class="sub">Deliveries ticked in Materials, Floor works.</p>${ce.error ? '' : `<p>All spending in the cost ledger: <b>${KES(sum(ce.data, x => +x.amount))}</b></p>`}</div>
+    <div class="box"><b>Labour by floor: ${KES(sum(names, total))}</b>
+      ${names.map(n => `<details style="margin:10px 0"><summary>${n}: <b>${KES(total(n))}</b></summary>${floors[n].map(x => `<p>${x.done ? '✅ ' : ''}${esc(x.stage)}: ${esc(x.text || '')} <b>${KES(x.amount)}</b></p>`).join('')}</details>`).join('') || '<p class="sub">No labour lines yet. Add them in Materials, Floor works.</p>'}</div>
+    <div></div>`;
+  await buildingTab(el.lastElementChild);
+}
