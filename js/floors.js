@@ -2,7 +2,7 @@
 const FW_GROUND = [['Excavation',''],['Steel fixing of bases','Steel bars'],['Casting of bases','Cement, rock sand, ballast, steel'],['Steel fixing of column bases',''],
   ['Foundation walling','9x9 stones'],['Backfilling','Sand / fill'],['Hardcore and compaction','Hardcore'],['Column steel fixing','Steel bars'],['Column formwork',''],['Column casting','Cement, rock sand, ballast']];
 const FW_UPPER = [['Slab formwork',''],['Slab steel fixing','Steel bars'],['Electrical and plumbing pipes','Conduits, pipes'],['Slab casting','Cement, rock sand, ballast'],
-  ['Column steel fixing','Steel bars'],['Column formwork',''],['Column casting','Cement, rock sand, ballast'],['Formwork removal (slab and columns)',''],['Walling and partitioning','Stones, cement, sand']];
+  ['Column steel fixing','Steel bars'],['Column formwork',''],['Column casting','Cement, rock sand, ballast'],['Column formwork removal',''],['Formwork removal (slab and columns)',''],['Walling and partitioning','Stones, cement, sand']];
 const fwName = n => n === 0 ? 'Ground floor' : 'Floor ' + n;
 let fwFloor = 0, fwOpen = '', fwView = 'all';
 
@@ -43,11 +43,18 @@ async function floorTab(el) {
       <p><b>Total: ${KES(lines.reduce((a, b) => a + b.qty * b.rate, 0))}</b></p>
       ${edit ? `<div class="row"><div><label>Item</label><input class="nd"></div><div><label>Unit</label><input class="nu"></div><div><label>Qty</label><input class="nq" type="number" step="any"></div><div><label>Rate</label><input class="nr" type="number" step="any"></div></div><button class="mini" data-add="${esc(key)}">Add BOQ line</button>` : ''}
       <h3>Materials used here</h3>${used.map(u => { const r = R.find(x => x.id === u.receipt_id) || {}; return `<p>${+u.qty_used} ${esc(r.unit || '')} ${esc(r.material_name || '')}, delivered ${esc(r.received_date || '')}, used ${esc(u.used_on)} ${use ? `<button class="mini" data-rm="${u.id}">Remove</button>` : ''}</p>`; }).join('') || '<p class="sub">Nothing ticked yet.</p>'}
-      ${use ? `<h3>Tick delivered materials</h3>${free.map(r => `<div data-r="${r.id}" style="margin:8px 0"><label><input type="checkbox" style="width:auto"> ${esc(r.material_name)}: ${left(r)} ${esc(r.unit)} left, delivered ${esc(r.received_date)} by ${esc(r.supplier_name)}</label>
-        <input type="number" step="any" max="${left(r)}" value="${left(r)}" aria-label="Quantity used"></div>`).join('') || '<p class="sub">No deliveries with stock left.</p>'}
-      <label>Date used</label><input type="date" class="ud" value="${today()}"><button data-save="${esc(key)}">Save ticked materials</button>` : ''}<div class="err fe"></div>`;
+      ${use ? `<details><summary><b>Tick delivered materials (${free.length})</b></summary><input class="mf" placeholder="Search, e.g. cement or Chema"><div>${(() => {
+        const fee = /hire|trapper|offload|transport|token|fine|impound|labour|electrician|planning|approval|excavation|repairs|cleaning|welding|steel work|release|oil|store|extra days|gate/i, G = {};
+        free.forEach(r => (G[r.material_name] = G[r.material_name] || []).push(r));
+        const grp = ([n, rs]) => `<details class="mg"><summary><b>${esc(n)}</b> · ${Math.round(rs.reduce((t, r) => t + Number(left(r)), 0) * 100) / 100} ${esc(rs[0].unit)} · ${rs.length} deliver${rs.length > 1 ? 'ies' : 'y'}</summary>${rs.map(r => `<div data-r="${r.id}" style="margin:8px 0"><label><input type="checkbox" style="width:auto"> ${esc(r.material_name)}: ${left(r)} ${esc(r.unit)} left, delivered ${esc(r.received_date)} by ${esc(r.supplier_name)}</label>
+        <input type="number" step="any" max="${left(r)}" value="${left(r)}" aria-label="Quantity used"></div>`).join('')}</details>`;
+        const all = Object.entries(G).sort((x, y) => x[0].localeCompare(y[0])), sec = (t, l) => l.length ? `<h4>${t} (${l.length})</h4>${l.map(grp).join('')}` : '';
+        return sec('Materials', all.filter(x => !fee.test(x[0]))) + sec('Fees, labour and hire', all.filter(x => fee.test(x[0]))) || '<p class="sub">No deliveries with stock left.</p>';
+      })()}</div>
+      <label>Date used</label><input type="date" class="ud" value="${today()}"><button data-save="${esc(key)}">Save ticked materials</button></details>` : ''}<div class="err fe"></div>`;
   };
 
+  el.addEventListener('input', e => { if (!e.target.classList.contains('mf')) return; const q = e.target.value.toLowerCase(); e.target.nextElementSibling.querySelectorAll('.mg').forEach(g => { let n = 0; g.querySelectorAll('[data-r]').forEach(d => { d.hidden = !d.textContent.toLowerCase().includes(q); if (!d.hidden) n++; }); g.hidden = !n; g.open = !!q && n > 0; }); });
   const summary = edit ? floorSummary(B, R, U, co.data || [], ci.data || []) : '';
   el.innerHTML = summary + (DN.length ? `<div class="box"><b>Completed work (BOQ): ${KES(DN.reduce((a, d) => a + +d.amount, 0))}</b><br>Assumed paid: ${KES(DN.filter(d => d.assumed_paid).reduce((a, d) => a + +d.amount, 0))}<br>Invoiced: ${KES(DN.filter(d => !d.assumed_paid).reduce((a, d) => a + +d.amount, 0))}</div>` : '') + `<div class="box"><label>Floor</label><select id="fwf">${Array.from({ length: 21 }, (_, i) => `<option value="${i}" ${i === fwFloor ? 'selected' : ''}>${fwName(i)}</option>`).join('')}</select></div>` +
     stages.map(([n, needs], i) => `<details class="box" data-s="${esc(n)}" ${fwOpen === n ? 'open' : ''}><summary><b>${i + 1}. ${esc(n)}</b>${needs ? `<br><small class="sub">Order: ${esc(needs)}</small>` : ''}</summary>${body(n)}</details>`).join('');
