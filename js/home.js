@@ -1,99 +1,40 @@
-// Project profile page, notification button and formal dashboard. Load last in app.html.
-(()=>{
-const css=`
-nav{background:#0f1f33!important;border-bottom:3px solid #b08d57}nav button{border-radius:3px!important}
-#content{background:#f3f4f6;min-height:80vh}#content .box,.tile,.kpi div{border-radius:4px!important;box-shadow:none!important;border:1px solid #d9dde3}
-.tile{border-top:3px solid #0f1f33!important}.tile .ic{display:none}
-#gh{background:#0f1f33;color:#fff;padding:22px 18px;border-bottom:4px solid #b08d57;margin-bottom:14px}
-#gh h1,#pp h1{font:600 26px Georgia,serif;margin:0 0 4px;letter-spacing:.02em}#gh p{margin:2px 0;color:#cbd5e1}
-.gb{width:auto!important;display:inline-block;margin:10px 8px 0 0;padding:9px 16px;border:1px solid #b08d57;border-radius:3px;background:none;color:inherit;font:inherit;text-decoration:none;cursor:pointer}
-#bell{position:fixed;right:14px;bottom:100px;z-index:90;width:auto;background:#b91c1c;color:#fff;border:2px solid #fff;border-radius:30px;padding:12px 18px;font-weight:700;box-shadow:0 3px 10px #0005}
-.gn-hide{display:none!important}.gn-open{display:block!important;position:fixed!important;inset:70px 10px 90px;overflow:auto;z-index:95;background:#fff;box-shadow:0 0 0 100vmax #0009!important}
-#pp{position:fixed;inset:0;z-index:100;overflow:auto;background:#f3f4f6;color:#111827}#pp header{background:#0f1f33;color:#fff;padding:30px 20px;border-bottom:4px solid #b08d57}
-#pp section{max-width:760px;margin:14px auto;background:#fff;border:1px solid #d9dde3;padding:16px}#pp h2{font:600 18px Georgia,serif;margin:0 0 8px}
-#pp dl{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:8px;margin:0}#pp dt{color:#6b7280}#pp dd{margin:0;font-weight:600}
-#pp .ph2{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}#pp img{width:100%;height:120px;object-fit:cover}
-#pp input,#pp textarea{width:100%;box-sizing:border-box;margin:3px 0 10px;padding:8px;font:inherit}
-#pp .go{display:block;margin:20px auto 40px;background:#0f1f33;color:#fff;padding:14px 44px;border:0;border-radius:3px;font-size:17px}`;
-document.head.insertAdjacentHTML('beforeend','<style>'+css+'</style>');
-const F=[['started_on','Project began','date'],['contractor','Contractor'],['foreman','Foreman'],['client','Client'],['engineer','Architectural engineer']];
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const sel=()=>document.getElementById('site');
-let info={},role='',loaded;
-
-async function files(site,kind){
-  const {data}=await db.storage.from('project-files').list(site+'/'+kind);
-  if(!data||!data.length)return[];
-  const {data:u}=await db.storage.from('project-files').createSignedUrls(data.map(f=>site+'/'+kind+'/'+f.name),3600);
-  return (u||[]).map((x,i)=>({url:x.signedUrl,name:data[i].name.replace(/^\d+_/,'')}));
-}
-async function load(){
-  const {data,error}=await db.from('project_profile').select('*').eq('site_id',sel().value).maybeSingle();
-  info=data||{};return error;
-}
-async function profile(){
-  const site=sel().value,error=await load();
-  const [photos,docs]=await Promise.all([files(site,'photos'),files(site,'docs')]);
-  const edit=role==='contractor';
-  document.getElementById('pp')?.remove();
-  document.body.insertAdjacentHTML('beforeend',`<div id="pp"><header><h1>GETECH Structures</h1><div>${esc(info.tagline||'Specialists in building construction')}</div></header>
-  <section><h2>${esc(sel().selectedOptions[0]?.text)}</h2>${error?'<p>Run 35_project_profile.sql in Supabase to save the project details.</p>':''}
-  <dl>${F.map(([k,l])=>`<dt>${l}</dt><dd>${esc(info[k]||'Not yet entered')}</dd>`).join('')}</dl><p>${esc(info.history)}</p></section>
-  <section><h2>Site photographs</h2><div class="ph2">${photos.map(p=>`<a href="${p.url}" target="_blank"><img src="${p.url}" alt="Site photograph"></a>`).join('')||'No photographs added yet.'}</div></section>
-  <section><h2>Project documents</h2>${docs.map(d=>`<p><a href="${d.url}" target="_blank">${esc(d.name)}</a></p>`).join('')||'No documents added yet.'}</section>
-  ${edit?`<section><details><summary>Edit project details and add files</summary>
-  ${[...F,['tagline','Company description']].map(([k,l,t])=>`<label>${l}<input id="f_${k}" type="${t||'text'}" value="${esc(info[k])}"></label>`).join('')}
-  <label>Project history<textarea id="f_history" rows="4">${esc(info.history)}</textarea></label><button class="gb" id="save">Save details</button><hr>
-  <label>Add photographs<input type="file" id="up_photos" accept="image/*" multiple></label><label>Add documents<input type="file" id="up_docs" multiple></label><p id="pm" role="status"></p></details></section>`:''}
-  <button class="go">Proceed to dashboard</button></div>`);
-  const pp=document.getElementById('pp');
-  pp.querySelector('.go').onclick=()=>{sessionStorage.setItem('gt_seen',site);pp.remove();banner()};
-  if(!edit)return;
-  pp.querySelector('#save').onclick=async()=>{
-    const row={site_id:site};[...F,['tagline'],['history']].forEach(([k])=>row[k]=pp.querySelector('#f_'+k).value||null);
-    const {error}=await db.from('project_profile').upsert(row);
-    if(error)pp.querySelector('#pm').textContent=error.message;else profile();
+// Main page: dashboard, my profile and team profiles.
+(async () => {
+  const sel = document.getElementById('site'), me = await getProfile(); if (!me || !sel) return;
+  const h = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pic = p => p.avatar_path ? `<img src="${db.storage.from('avatars').getPublicUrl(p.avatar_path).data.publicUrl}" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover">` : '<span style="font-size:40px">👤</span>';
+  const box = document.createElement('div'), host = document.getElementById('content'); host.insertBefore(box, host.firstChild);
+  async function load() {
+    if (!sel.value) return;
+    const day = new Date().toLocaleDateString('en-CA'), q = (t, c) => db.from(t).select(c).eq('site_id', sel.value);
+    const [ph, dn, rp, lb, tm] = await Promise.all([q('site_activities', 'title,planned_date').in('status', ['upcoming', 'in_progress']).order('planned_date'), q('floor_stage_done', 'amount,assumed_paid'), q('daily_reports', 'stage').eq('report_date', day), q('daily_labour', 'id').eq('worked_on', day), db.from('profiles').select('*').order('full_name')]);
+    const sum = f => (dn.data || []).filter(f).reduce((t, x) => t + +x.amount, 0).toLocaleString(), next = (ph.data || [])[0];
+    const tiles = [['Today’s report', rp.data && rp.data.length ? '✅ Saved' : '❗ Not yet'], ['Workers today', (lb.data || []).length], ['Next phase', next ? `${h(next.title)}<br><small>${next.planned_date}</small>` : 'None'], ['Open phases', (ph.data || []).length]];
+    if (!dn.error && ['contractor', 'qs'].includes(me.role)) tiles.push(['Completed work (KES)', sum(() => true)], ['Invoiced (KES)', sum(x => !x.assumed_paid)]);
+    box.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px">${tiles.map(([l, v]) => `<div class="box" style="margin:0"><small>${l}</small><br><b style="font-size:17px">${v}</b></div>`).join('')}</div>
+     <details class="box"><summary><b>👤 My profile</b></summary><label>Name</label><input id="pf_n" value="${h(me.full_name)}"><label>Years of experience</label><input id="pf_y" type="number" min="0" value="${h(me.experience_years)}"><label>Where you studied</label><input id="pf_s" value="${h(me.education)}"><label>About you</label><textarea id="pf_a" rows="3">${h(me.about)}</textarea><label>Photo</label><input id="pf_p" type="file" accept="image/*"><button class="mini" id="pf_go">Save profile</button></details>
+     <details class="box"><summary><b>👥 Team profiles</b></summary>${(tm.data || []).filter(p => p.role !== 'client').map(p => `<div style="display:flex;gap:10px;margin:10px 0">${pic(p)}<div><b>${h(p.full_name || 'No name yet')}</b> · ${h(p.role.replace('_', ' '))}<br><small>${[p.experience_years != null ? h(p.experience_years) + ' years’ experience' : '', h(p.education), h(p.about)].filter(Boolean).join(' · ')}</small></div></div>`).join('')}</details>`;
+  }
+  if (me.role === 'contractor') {
+    const pub = document.createElement('details'); pub.className = 'box'; box.after(pub);
+    const show = async () => { const r = await db.from('app_reviews').select('*').eq('approved', false);
+      pub.innerHTML = `<summary><b>🌍 First page: photos and reviews</b></summary><p>Photos added here can be seen by anyone, without signing in. Ask your client first.</p><input type="file" accept="image/*" multiple id="pub_f"><h4>Reviews waiting</h4>${(r.data || []).map(x => `<p>${x.rating}★ ${h(x.comment)} (${h(x.name)}) <button class="mini" data-ok="${x.id}">Approve</button></p>`).join('') || '<p>None</p>'}`; };
+    pub.onclick = async e => { const id = e.target.dataset.ok; if (!id) return; const r = await db.from('app_reviews').update({ approved: true }).eq('id', id); if (r.error) alert(r.error.message); show(); };
+    pub.onchange = async e => { for (const f of e.target.files || []) { const r = await db.storage.from('showcase').upload(`${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${f.name.split('.').pop()}`, f); if (r.error) return alert(r.error.message); } alert('Photos published'); show(); };
+    show();
+  }
+  box.onclick = async e => {
+    if (e.target.id !== 'pf_go') return; const v = id => box.querySelector('#' + id).value.trim(), f = box.querySelector('#pf_p').files[0]; e.target.disabled = true;
+    try {
+      const y = v('pf_y'), row = { p_name: v('pf_n'), p_years: y === '' ? null : Math.round(+y), p_edu: v('pf_s'), p_about: v('pf_a') };
+      let r = await db.rpc('set_my_profile', row); if (r.error) throw r.error;
+      if (f) { const img = await createImageBitmap(f), k = Math.min(1, 400 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const path = `${me.id}_${Date.now()}.jpg`, up = await db.storage.from('avatars').upload(path, await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85)), { contentType: 'image/jpeg' }); if (up.error) throw up.error;
+        r = await db.rpc('set_avatar', { p_user: me.id, p_path: path }); if (r.error) throw r.error; me.avatar_path = path; }
+      Object.assign(me, { full_name: row.p_name || me.full_name, experience_years: row.p_years, education: row.p_edu, about: row.p_about }); alert('Profile saved'); load();
+    } catch (x) { alert(x.message); e.target.disabled = false; }
   };
-  ['photos','docs'].forEach(kind=>pp.querySelector('#up_'+kind).onchange=async e=>{
-    const m=pp.querySelector('#pm');
-    for(const f of e.target.files){m.textContent='Uploading '+f.name;
-      const {error}=await db.storage.from('project-files').upload(`${site}/${kind}/${Date.now()}_${f.name.replace(/[^\w.-]/g,'_')}`,f);
-      if(error){m.textContent=error.message;return}}
-    profile();
-  });
-}
-function banner(){
-  const c=document.getElementById('content');if(!c)return;
-  document.getElementById('gh')?.remove();
-  const d=info.started_on?Math.floor((Date.now()-new Date(info.started_on))/864e5):null;
-  c.insertAdjacentHTML('afterbegin',`<div id="gh"><h1>GETECH Structures</h1><p>${esc(info.tagline||'Specialists in building construction')}</p>
-  <p>${esc(sel().selectedOptions[0]?.text)}${d!==null?` &middot; Day ${d} since commencement`:''}</p>
-  <a class="gb" href="progress.html">Progress and reports</a><button class="gb" id="ppb">Project profile</button></div>`);
-  document.getElementById('ppb').onclick=profile;
-}
-// The "Next phases" card stays where the app draws it, but shows only from the red button
-const card=()=>{const h=[...document.querySelectorAll('#content h2,#content h3,#content h4,#content b')].find(e=>/next phases and materials/i.test(e.textContent));return h&&(h.closest('.box')||h.parentElement)};
-const bell=Object.assign(document.createElement('button'),{id:'bell',type:'button'});
-let open=false;
-function sync(){
-  const c=card();
-  if(c){c.classList.toggle('gn-hide',!open);c.classList.toggle('gn-open',open)}
-  const n=c?[...c.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Done').length:null;
-  const t=open?'Close':'\u{1F514} Pending work'+(n===null?'':' ('+n+')');
-  if(bell.textContent!==t)bell.textContent=t;
-}
-bell.onclick=()=>{
-  if(!card()){document.querySelector('#mods .r')?.click();setTimeout(()=>{open=!!card();sync()},1200);return}
-  open=!open;sync();
-};
-async function start(){
-  if(loaded||!sel()?.value)return;loaded=true;
-  role=(await getProfile())?.role||'';
-  document.body.appendChild(bell);
-  new MutationObserver(sync).observe(document.getElementById('content'),{childList:true,subtree:true});
-  sync();
-  sel().addEventListener('change',async()=>{await load();banner()});
-  if(sessionStorage.getItem('gt_seen')===sel().value){await load();banner()}else profile();
-}
-const wait=setInterval(()=>{start();if(loaded)clearInterval(wait)},400);
+  sel.addEventListener('change', load);
+  for (let i = 0; i < 20 && !sel.value; i++) await new Promise(r => setTimeout(r, 300));
+  load();
 })();
