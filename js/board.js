@@ -101,44 +101,73 @@ async function boardTab(el) {
   mk('b7', { type: 'bar', data: { labels: ['Contract', 'Invoiced', 'Received'], datasets: [{ data: [cv, invd, recd], backgroundColor: ['#374151', '#0ea5e9', '#16a34a'] }] }, options: { plugins: { legend: { display: false } } } });
   BTIMER = setInterval(() => { if (!document.getElementById('bdroot') || document.hidden) { if (!document.getElementById('bdroot')) { clearInterval(BTIMER); BTIMER = null; } return; } boardTab(el); }, 120000);
 }
-// Building view: a front elevation coloured from the wording of daily reports.
+// Building view: each site describes its own building; colours come from daily report wording.
 const BV_PARTS = [['slab', /slab|decking/], ['columns', /column/], ['walls', /wall|masonry/], ['plaster', /plaster/], ['finishes', /tile|tiling|paint|finishes|door|window/]];
-const BV_WORDS = ['ground', 'first|1st', 'second|2nd', 'third|3rd', 'fourth|4th', 'fifth|5th', 'sixth|6th'];
+const BV_WORDS = ['ground', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 function bvRead(state, text) {
   String(text || '').toLowerCase().split(/[.;\n]+/).forEach(line => {
-    const floors = BV_WORDS.map((w, i) => new RegExp(`\\b(${w})\\b`).test(line) ? i : null).filter(i => i !== null);
+    const floors = [...line.matchAll(/\b(\d{1,2})(st|nd|rd|th)\b/g)].map(m => +m[1]);
+    BV_WORDS.forEach((w, i) => { if (new RegExp(`\\b${w}\\b`).test(line)) floors.push(i); });
     const done = /complet|done|finished|casted|was cast/.test(line) && !/\bnot\b|ongoing|in progress|partly|started/.test(line);
     BV_PARTS.forEach(([part, re]) => { if (re.test(line)) floors.forEach(f => { const k = f + part; if (state[k] !== 'done') state[k] = done ? 'done' : 'going'; }); });
   });
   return state;
 }
+// "6 floors, 4 houses per floor, 2 bedroom, ground floor parking"
+function bvGuess(t) {
+  const n = re => (t.toLowerCase().match(re) || [])[1];
+  return { floors: n(/(\d+)[ -]*(?:floors?|storeys?|stories)/), units: n(/(\d+)\s*(?:houses?|units?|apartments?)/), bedrooms: n(/(\d+)[ -]*bed/), parking: /parking/i.test(t) };
+}
 async function buildingTab(el) {
   const here = () => CUR + '|' + TI, start = here();
-  const [s, r, hf] = await Promise.all([db.from('sites').select('name').eq('id', SITE).single(),
+  const [s, r, b] = await Promise.all([db.from('sites').select('name').eq('id', SITE).single(),
     db.from('daily_reports').select('work_done').eq('site_id', SITE).order('report_date'),
-    db.from('house_fittings').select('floor,house,kind').eq('site_id', SITE)]);
+    db.from('building_setup').select('*').eq('site_id', SITE).maybeSingle()]);
   if (here() !== start) return;
-  if (r.error) return el.innerHTML = `<div class="box err">${esc(r.error.message)}</div>`;
+  if (r.error || b.error) return el.innerHTML = `<div class="box err">Run building_setup.sql in Supabase first. (${esc((r.error || b.error).message)})</div>`;
+  const B = b.data, canEdit = ['contractor', 'qs', 'site_manager'].includes(P.role);
+  const name = esc(s.data?.name || 'Building');
+  const form = () => {
+    el.innerHTML = `<div class="box"><h3>Describe ${name}</h3>${canEdit ? `
+      <label>Description<textarea id="bvd" rows="3" placeholder="e.g. 4 floors, 6 houses per floor, 1 bedroom, ground floor parking">${esc(B?.description || '')}</textarea></label>
+      <label>Floors above ground<input id="bvf" type="number" min="1" max="30" value="${B?.floors || ''}"></label>
+      <label>Houses per floor (one number, or one per floor: 4,4,6)<input id="bvu" value="${esc(B?.units || '')}"></label>
+      <label>Bedrooms per house<input id="bvb" type="number" value="${B?.bedrooms || ''}"></label>
+      <label><input id="bvp" type="checkbox" style="width:auto" ${B?.parking ? 'checked' : ''}> Ground floor is parking</label>
+      <label>Slabs and columns already finished up to floor<input id="bvc" type="number" min="0" placeholder="leave blank if none" value="${B?.cast_to ?? ''}"></label>
+      <div class="err" id="bve"></div><button type="button" id="bvs">Build view</button>` : '<p>This building has not been described yet.</p>'}</div>`;
+    if (!canEdit) return;
+    $('bvd').oninput = () => { const g = bvGuess($('bvd').value); if (g.floors) $('bvf').value = g.floors; if (g.units) $('bvu').value = g.units; if (g.bedrooms) $('bvb').value = g.bedrooms; if (g.parking) $('bvp').checked = true; };
+    $('bvs').onclick = async () => {
+      const floors = +$('bvf').value, units = $('bvu').value.trim();
+      if (!(floors >= 1 && floors <= 30) || !/^\d+(\s*,\s*\d+)*$/.test(units)) return $('bve').textContent = 'Enter the floors (1 to 30) and houses per floor.';
+      const res = await db.from('building_setup').upsert({ site_id: SITE, description: $('bvd').value.trim(), floors, units, bedrooms: +$('bvb').value || null, parking: $('bvp').checked, cast_to: $('bvc').value === '' ? null : +$('bvc').value });
+      if (res.error) return $('bve').textContent = res.error.message;
+      buildingTab(el);
+    };
+  };
+  if (!B) return form();
   const st = {};
-  if (/ruthiruini/i.test(s.data?.name || '')) { [0, 1, 2, 3].forEach(f => st[f + 'slab'] = st[f + 'columns'] = 'done'); st['4slab'] = 'going'; }
+  if (B.cast_to !== null) for (let f = 0; f <= B.cast_to; f++) st[f + 'slab'] = st[f + 'columns'] = 'done';
   r.data.forEach(x => bvRead(st, x.work_done));
+  const per = B.units.split(',').map(n => Math.min(+n || 1, 12)), unitsOn = f => per[Math.min(f - 1, per.length - 1)] || per[0];
   const col = k => ({ done: '#16a34a', going: '#f59e0b' }[st[k]] || '#e5e7eb');
   const box = (x, y, w, h, k) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col(k)}" stroke="#374151"><title>${k}: ${st[k] || 'not reported'}</title></rect>`;
-  const dot = (x, y, f, u, kind, letter) => { const ok = (hf.data || []).some(h => h.floor === f && h.house === 'ABCD'[u] && h.kind === kind);
-    return `<circle cx="${x}" cy="${y}" r="6" fill="${ok ? '#16a34a' : '#fff'}" stroke="#374151"><title>Floor ${f} house ${'ABCD'[u]} ${kind}: ${ok ? 'done' : 'not ticked'}</title></circle><text x="${x}" y="${y + 3}" font-size="8" text-anchor="middle" fill="${ok ? '#fff' : '#374151'}">${letter}</text>`; };
   let svg = '';
-  for (let f = 6; f >= 0; f--) {
-    const y = (6 - f) * 56 + 4;
+  for (let f = B.floors; f >= 0; f--) {
+    const y = (B.floors - f) * 56 + 4, park = f === 0 && B.parking, n = f ? unitsOn(f) : unitsOn(1), w = 320 / n;
     svg += `<text x="0" y="${y + 30}" font-size="13" fill="currentColor">${f ? 'F' + f : 'G'}</text>`;
-    for (let u = 0; u < 4; u++) {
-      const x = 28 + u * 80;
-      if (f) svg += box(x + 8, y, 64, 44, f + 'walls') + box(x + 14, y + 8, 22, 28, f + 'plaster') + box(x + 44, y + 8, 22, 18, f + 'finishes');
-      else svg += `<text x="${x + 32}" y="${y + 28}" font-size="16" text-anchor="middle">🚗</text>`;
-      svg += box(x, y, 8, 44, f + 'columns');
-      if (f) svg += dot(x + 48, y + 35, f, u, 'electrical', 'E') + dot(x + 63, y + 35, f, u, 'plumbing', 'P');
+    for (let u = 0; u < n; u++) {
+      const x = 28 + u * w;
+      if (park) svg += `<text x="${x + w / 2}" y="${y + 28}" font-size="14" text-anchor="middle">🚗</text>`;
+      else svg += box(x + w * .1, y, w * .8, 44, f + 'walls') + box(x + w * .18, y + 8, w * .27, 28, f + 'plaster') + box(x + w * .55, y + 8, w * .27, 18, f + 'finishes');
+      svg += box(x, y, Math.min(8, w * .1), 44, f + 'columns');
     }
     svg += box(340, y, 8, 44, f + 'columns') + box(28, y + 44, 320, 10, f + 'slab');
   }
-  el.innerHTML = `<div class="box"><h3>${esc(s.data?.name || 'Building')}</h3><svg viewBox="0 0 350 400" style="width:100%;max-width:520px">${svg}</svg>
-    <p>🟩 done · 🟧 ongoing · ⬜ not reported</p><p>Circles: E electrical, P plumbing. Green means ticked in House fittings. Houses A to D run left to right.</p><p class="sub">Large panel: walls. Tall inner box: plaster. Small box: finishes. Posts: columns. Bar under each floor: that floor's slab.</p></div>`;
+  el.innerHTML = `<div class="box"><h3>${name}</h3><p>${esc(B.description || '')}</p>
+    <p class="sub">${B.floors} floors above ground · ${esc(B.units)} houses per floor${B.bedrooms ? ` · ${B.bedrooms} bedrooms each` : ''}${B.parking ? ' · ground parking' : ''}</p>
+    <svg viewBox="0 0 350 ${(B.floors + 1) * 56 + 8}" style="width:100%;max-width:520px">${svg}</svg>
+    <p>🟩 done · 🟧 ongoing · ⬜ not reported</p>${canEdit ? '<button type="button" id="bvedit">Edit building</button>' : ''}</div>`;
+  if (canEdit) $('bvedit').onclick = form;
 }
