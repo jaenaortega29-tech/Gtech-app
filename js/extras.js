@@ -333,3 +333,35 @@ async function epLabour(el) {
 MODS.push({ id: 'ep', n: 'Electrical & Plumbing', ic: '🔧', d: 'Materials together, labour by trade' });
 TABS.ep = [{ id: 'm', l: 'Materials', f: epMaterials }, { id: 'l', l: 'Labour', f: epLabour }];
 ['site_manager', 'qs'].forEach(role => { if (ACC[role] && typeof ACC[role] === 'object') ACC[role].ep = ['m', 'l']; });
+
+// ===== Past invoices: the original PDFs and photos =====
+async function pastInvoicesTab(el) {
+  const dir = `${SITE}/past-invoices`, store = db.storage.from('site-docs');
+  const res = await store.list(dir, { limit: 500 });
+  if (res.error) { el.innerHTML = `<div class="box err">${esc(res.error.message)}</div>`; return; }
+  // Dates come from names like ..._10_01_2025.pdf; Jan and Feb files marked 2025 are 2026.
+  const when = n => { const m = n.match(/(\d\d)[._](\d\d)[._](20\d\d)/); if (!m) return ''; const y = +m[3] === 2025 && +m[2] < 3 ? 2026 : m[3]; return `${y}-${m[2]}-${m[1]}`; };
+  const files = res.data.filter(f => f.id).sort((a, b) => when(b.name).localeCompare(when(a.name)));
+  el.innerHTML = `<div class="box"><h3>Add past invoices</h3><p class="sub">Choose as many PDFs or photos as you like.</p><input type="file" id="pif" multiple accept="application/pdf,image/*"><div id="pim"></div></div>
+    <div class="box"><h3>Saved invoices (${files.length})</h3>${files.map(f => `<div style="border-top:1px solid #ddd;padding:6px 0"><b>${esc(when(f.name) || 'No date')}</b><br>${esc(f.name.replace(/_/g, ' '))}<br><button type="button" data-f="${esc(f.name)}" style="width:auto">Open</button></div>`).join('') || '<p>None yet.</p>'}</div>`;
+  el.onchange = async e => {
+    if (e.target.id !== 'pif') return;
+    const failed = [];
+    for (const [i, f] of [...e.target.files].entries()) {
+      $('pim').textContent = `Uploading ${i + 1} of ${e.target.files.length}...`;
+      const up = await store.upload(`${dir}/${f.name.replace(/[^\w.-]+/g, '_')}`, f);
+      if (up.error) failed.push(`${f.name}: ${up.error.message}`);
+    }
+    if (failed.length) alert('Not saved (a file already saved is left as it is):\n' + failed.join('\n'));
+    pastInvoicesTab(el);
+  };
+  el.onclick = async e => {
+    const name = e.target.dataset.f; if (!name) return;
+    const u = await store.createSignedUrl(`${dir}/${name}`, 600);
+    if (u.error) return alert(u.error.message);
+    location.href = u.data.signedUrl;
+  };
+}
+MODS.push({ id: 'pinv', n: 'Past invoices', ic: '🗂️', d: 'Original contractor invoices' });
+TABS.pinv = [{ id: 'f', l: 'Past invoices', f: pastInvoicesTab }];
+['qs'].forEach(role => { if (ACC[role] && typeof ACC[role] === 'object') ACC[role].pinv = ['f']; });
