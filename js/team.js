@@ -32,8 +32,7 @@ async function orgChartTab(el, proj) {
  <ul>${groups.map(g => `<li><div class="oc grp"><b>${g.l}</b><span>${g.a.length}</span></div><ul>${g.a.map(node).join('')}</ul></li>`).join('')}</ul></li></ul></div></div>`
       : `<div class="box">${M.length ? 'Nobody is assigned to this project yet. Use Assign projects.' : 'Nobody on the team yet. Add people under People.'}</div>`);
   $('oj').onchange = () => orgChartTab(el, $('oj').value);
-  $('opr').onclick = () => { const c = $('ochart'); if (!c) return alert('Nothing to print'); const w = window.open('', '_blank'); if (!w) return alert('Allow pop-ups to print');
-    w.document.write(`<!doctype html><title>Team chart</title><link rel="stylesheet" href="${location.origin}${location.pathname.replace(/[^/]*$/, '')}css/style.css"><body style="padding:16px"><h2>Team chart${proj ? ': ' + esc(sn[proj] || '') : ''}</h2>${c.outerHTML}`); w.document.close(); setTimeout(() => w.print(), 700); };
+  $('opr').onclick = () => { const c = $('ochart'); if (!c) return alert('Nothing to print'); printHTML('Team chart' + (proj ? ': ' + (sn[proj] || '') : ''), c.outerHTML, { auto: false }); };
 }
 
 // ---------- assign people to projects ----------
