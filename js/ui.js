@@ -142,12 +142,12 @@ ${R.html}${o.sign ? '<div class="sign"><div>Prepared by</div><div>Checked by</di
     const st = document.createElement('style'); st.id = 'pv-css';
     st.textContent = d.querySelector('style').textContent + `
 #pv{position:fixed;inset:0;z-index:10000;overflow:auto;background:#fff;color:#111}
-#pv .bar{position:sticky;top:0;z-index:2;display:flex;gap:10px;background:#111;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
-#pv .bar button{display:block!important;flex:1;width:auto;margin:0;padding:12px;font-size:15px;border:0;border-radius:8px;background:#fff;color:#111}
+#pv .pvbar{position:sticky;top:0;z-index:2;display:flex;gap:10px;background:#111;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+#pv .pvbar button{display:block!important;flex:1;width:auto;margin:0;padding:12px;font-size:15px;border:0;border-radius:8px;background:#fff;color:#111}
 #pv .doc{padding:18px}
-@media print{body>*:not(#pv){display:none!important}#pv{position:static;overflow:visible}#pv .bar{display:none!important}}`;
+@media print{body>*:not(#pv){display:none!important}#pv{position:static;overflow:visible}#pv .pvbar{display:none!important}}`;
     const v = document.createElement('div'); v.id = 'pv';
-    v.innerHTML = `<div class="bar"><button type="button" data-x>&larr; Back</button><button type="button" data-p>Print / Save / Share</button></div><div class="doc">${d.body.innerHTML}</div>`;
+    v.innerHTML = `<div class="pvbar"><button type="button" data-x>&larr; Back</button><button type="button" data-p>Print / Save / Share</button></div><div class="doc">${d.body.innerHTML}</div>`;
     v.onclick = ev => {
       if (ev.target.closest('[data-p]')) window.print();   // called straight from the tap, which iPhone requires
       if (ev.target.closest('[data-x]')) { v.remove(); st.remove(); }
