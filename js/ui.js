@@ -143,16 +143,67 @@ ${R.html}${o.sign ? '<div class="sign"><div>Prepared by</div><div>Checked by</di
     st.textContent = d.querySelector('style').textContent + `
 #pv{position:fixed;inset:0;z-index:10000;overflow:auto;background:#fff;color:#111}
 #pv .pvbar{position:sticky;top:0;z-index:2;display:flex;gap:10px;background:#111;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
-#pv .pvbar button{display:block!important;flex:1;width:auto;margin:0;padding:12px;font-size:15px;border:0;border-radius:8px;background:#fff;color:#111}
+#pv .pvbar button{display:block!important;flex:1;width:auto;margin:0;padding:12px;font-size:15px;touch-action:manipulation;border:0;border-radius:8px;background:#fff;color:#111}
 #pv .doc{padding:18px}
 @media print{body>*:not(#pv){display:none!important}#pv{position:static;overflow:visible}#pv .pvbar{display:none!important}}`;
     const v = document.createElement('div'); v.id = 'pv';
-    v.innerHTML = `<div class="pvbar"><button type="button" data-x>&larr; Back</button><button type="button" data-p>Print / Save / Share</button></div><div class="doc">${d.body.innerHTML}</div>`;
+    v.innerHTML = `<div class="pvbar"><button type="button" data-x>&larr; Back</button><button type="button" data-p disabled>Preparing PDF...</button></div><div class="doc">${d.body.innerHTML}</div>`;
     v.onclick = ev => {
-      if (ev.target.closest('[data-p]')) window.print();   // called straight from the tap, which iPhone requires
+      if (ev.target.closest('[data-p]') && file) sharePDF(file);   // straight from the tap, which iPhone requires
       if (ev.target.closest('[data-x]')) { v.remove(); st.remove(); }
     };
     document.head.appendChild(st); document.body.appendChild(v);
+    let file = null; const btn = v.querySelector('[data-p]');
+    loadPdfLibs().then(() => {
+      file = new File([makePDF(v.querySelector('.doc')).output('blob')], (d.title || 'report').replace(/[^\w -]+/g, ' ').trim() + '.pdf', { type: 'application/pdf' });
+      btn.textContent = 'Share / Save PDF'; btn.disabled = false;
+    }).catch(err => { console.error(err); btn.textContent = 'PDF failed. Go back and retry'; });
+  }
+
+  // Builds a real PDF file, because iPhone Home Screen apps ignore window.print().
+  function addScript(src) {
+    return new Promise((ok, no) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = () => { x.remove(); no(new Error('Could not load ' + src)); }; document.head.appendChild(x); });
+  }
+  // Fetch the PDF tools once, shortly after the app opens, so the button is quick.
+  let pdfLibs;
+  const loadPdfLibs = () => pdfLibs || (pdfLibs = fetchPdfLibs().catch(e => { pdfLibs = null; throw e; }));
+  setTimeout(() => loadPdfLibs().catch(() => {}), 2000);
+  async function fetchPdfLibs() {
+    const c = 'https://cdnjs.cloudflare.com/ajax/libs/';
+    if (!window.jspdf) await addScript(c + 'jspdf/2.5.1/jspdf.umd.min.js');
+    if (!window.jspdf.jsPDF.API.autoTable) await addScript(c + 'jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  }
+  const plain = t => String(t).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2192/g, '->').replace(/[^\x09\x0a\x20-\x7e\xa0-\xff]/g, '').trim();
+  function makePDF(root) {
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 182; let y = 16;
+    const text = (t, size, bold) => {
+      t = plain(t); if (!t) return;
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size);
+      pdf.splitTextToSize(t, W).forEach(line => { if (y > 282) { pdf.addPage(); y = 16; } pdf.text(line, 14, y); y += size * 0.45; });
+      y += 1.5;
+    };
+    const walk = el => {
+      if (el.tagName === 'TABLE') {
+        pdf.autoTable({ html: el, startY: y, margin: { left: 14, right: 14 }, styles: { fontSize: 8, cellPadding: 1.5, overflow: 'linebreak' }, headStyles: { fillColor: [31, 41, 55] },
+          didParseCell: c => { c.cell.text = c.cell.text.map(plain); } });
+        y = pdf.lastAutoTable.finalY + 6; return;
+      }
+      if (['STYLE', 'SCRIPT', 'BUTTON', 'INPUT', 'SELECT', 'svg'].includes(el.tagName)) return;
+      if (el.querySelector('table,div,p,h1,h2,h3,h4,ul,li')) {
+        [...el.childNodes].forEach(n => { if (n.nodeType === 1) walk(n); else if (n.nodeType === 3) text(n.textContent, 10); });
+        return;
+      }
+      const head = /^H[1-4]$/.test(el.tagName);
+      text((el.tagName === 'LI' ? '- ' : '') + (el.innerText || el.textContent).replace(/\s*\n\s*/g, ': '), el.tagName === 'H1' ? 16 : head ? 12 : 10, head);
+    };
+    walk(root);
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(8); pdf.text('Page ' + i + ' of ' + n, 196, 292, { align: 'right' }); }
+    return pdf;
+  }
+  function sharePDF(file) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') alert('Could not share: ' + e.message); });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
   }
 
   const css = `.stk{display:flex;height:18px;border-radius:9px;overflow:hidden;background:#e5e7eb;margin:6px 0 4px}.stk i{display:block;height:100%}
