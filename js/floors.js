@@ -131,6 +131,41 @@ async function dashExtra(el) {
       ${names.map(n => `<details style="margin:10px 0"><summary>${n}: <b>${KES(total(n))}</b></summary>${floors[n].map(x => `<p>${x.done ? '✅ ' : ''}${esc(x.stage)}: ${esc(x.text || '')} <b>${KES(x.amount)}</b></p>`).join('')}</details>`).join('') || '<p class="sub">No labour lines yet. Add them in Materials, Floor works.</p>'}</div>
     <div></div>`;
   await buildingTab(el.lastElementChild);
+  if (P.role === 'contractor') { const t = document.createElement('div'); el.insertBefore(t, el.lastElementChild); await transportBox(t); }
+}
+
+// Contractor's own deliveries, lorry KCT 561W only. Ballast and rock sand: transport money only.
+// Stones: the full price. This box never adds to the cost or material ledgers.
+async function transportBox(el) {
+  const { data, error } = await db.from('contractor_transport').select('*').eq('site_id', SITE).order('delivered_on');
+  if (error) { el.innerHTML = `<div class="box"><b>Transport deliveries</b><p class="sub">Run the transport SQL in Supabase. (${esc(error.message)})</p></div>`; return; }
+  const pay = x => x.trips * x.rate, isStone = x => /stones/i.test(x.material), sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
+  const stones = data.filter(isStone), haul = data.filter(x => !isStone(x)), known = data.filter(x => +x.cost > 0), margin = x => pay(x) - x.trips * x.cost;
+  el.innerHTML = `<div class="box"><b>My deliveries, KCT 561W (private)</b>
+    <p>Stones, full amount: <b>${KES(sum(stones, pay))}</b><br>Ballast and rock sand, transport only: <b>${KES(sum(haul, pay))}</b><br>Total: <b>${KES(sum(data, pay))}</b><br>Margin on deliveries with costs entered: <b>${KES(sum(known, margin))}</b></p>
+    <details><summary>${data.length} delivery notes</summary>${data.map(x => `<p>${esc(x.delivered_on)} · DN ${esc(x.note_no || '-')} · ${esc(x.material)} x ${+x.trips}<br>Charged <b>${KES(pay(x))}</b>${+x.cost > 0 ? `, margin <b>${KES(margin(x))}</b>` : ''} <button class="mini" data-rm="${x.id}">Delete</button></p>`).join('')}</details>
+    <details><summary>Add a delivery</summary>
+      <label>Date</label><input type="date" class="d" value="${today()}"><label>Delivery note no.</label><input class="n">
+      <label>Material</label><select class="m"><option>Ballast</option><option>Rock sand</option><option>9x9 stones</option><option>6x9 stones</option></select>
+      <label class="lt">Trips</label><input type="number" class="t" value="1"><label class="lr">Transport charged per trip</label><input type="number" class="r" value="14000">
+      <label class="lc">Driver and lorry cost per trip (estimate)</label><input type="number" class="c" value="7500"><button class="mini add">Save</button></details></div>`;
+  const q = c => el.querySelector(c);
+  q('.m').onchange = () => {
+    const m = q('.m').value, st = /stones/.test(m);
+    q('.lt').textContent = st ? 'Number of stones' : 'Trips'; q('.lr').textContent = st ? 'Price per stone' : 'Transport charged per trip'; q('.lc').textContent = st ? 'My cost per stone, if known' : 'Driver and lorry cost per trip (estimate)';
+    q('.t').value = st ? '' : 1; q('.r').value = m === '9x9 stones' ? 53 : st ? '' : 14000; q('.c').value = st ? '' : 7500;
+  };
+  el.onclick = async e => {
+    let r;
+    if (e.target.classList.contains('add')) {
+      const row = { site_id: SITE, delivered_on: q('.d').value || today(), note_no: q('.n').value.trim(), material: q('.m').value, trips: +q('.t').value, rate: +q('.r').value, cost: +q('.c').value };
+      if (!(row.trips > 0) || !(row.rate > 0)) return alert('Enter the quantity and the price.');
+      e.target.disabled = true; r = await db.from('contractor_transport').insert(row);
+    } else if (e.target.dataset.rm) { if (!confirm('Delete this delivery?')) return; r = await db.from('contractor_transport').delete().eq('id', e.target.dataset.rm); }
+    else return;
+    if (r.error) { e.target.disabled = false; return alert(r.error.message); }
+    transportBox(el);
+  };
 }
 
 // House fittings: electrical and plumbing are ticked separately for each house on each floor.
